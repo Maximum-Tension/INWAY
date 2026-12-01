@@ -1,6 +1,7 @@
 <p align="center">
  <img width="256" height="276" alt="ICON" src="IMG/ICON.png"/>
- <img width="1600" height="901" alt="CONTENT" src="IMG/CONTENT.jpg"/>
+ <img width="1600" height="901" alt="CONTENT1" src="IMG/CONTENT1.jpg"/>
+ <img width="1919" height="1079" alt="CONTENT2" src="IMG/CONTENT2.jpg"/>
 </p>
 
 **INWAY** is a tiny peer-to-peer remote desktop for Windows PCs on the same local network: one EXE, no account, no cloud, nothing to install.
