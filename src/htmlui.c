@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/11/24 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/09 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -51,15 +51,23 @@
  * #define FLASHW_TIMERNOFG
  * #define GENERIC_WRITE
  * #define HWND_TOPMOST
+ * #define ICON_BIG
+ * #define ICON_SMALL
  * #define IDYES
+ * #define IMAGE_ICON
  * #define InterlockedExchange
  * #define INVALID_HANDLE_VALUE
+ * #define LR_SHARED
  * #define MAKEINTRESOURCEW(i)
  * #define MAX_PATH
  * #define MB_ICONQUESTION
  * #define MB_SETFOREGROUND
  * #define MB_TOPMOST
  * #define MB_YESNO
+ * #define SM_CXICON
+ * #define SM_CXSMICON
+ * #define SM_CYICON
+ * #define SM_CYSMICON
  * #define STDAPICALLTYPE
  * #define SUCCEEDED(hr)
  * #define SWP_NOACTIVATE
@@ -71,11 +79,13 @@
  * #define WAIT_TIMEOUT
  * #define WINAPI
  * #define WM_CLOSE
+ * #define WM_SETICON
  * typedef	BOOL;
  * typedef	DWORD;
  * typedef	FLASHWINFO;
  * typedef	HANDLE;
  * typedef	HGLOBAL;
+ * typedef	HICON;
  * typedef	HMODULE;
  * typedef	HRESULT;
  * typedef	HRSRC;
@@ -111,10 +121,13 @@
  * DWORD	GetCurrentThreadId(void);
  * HWND		GetForegroundWindow(void);
  * DWORD	GetModuleFileNameW(HMODULE, LPWSTR, DWORD);
+ * HMODULE	GetModuleHandleW(LPCWSTR);
  * FARPROC	GetProcAddress(HMODULE, LPCSTR);
+ * int		GetSystemMetrics(int);
  * DWORD	GetTempPathW(DWORD, LPWSTR);
  * DWORD	GetTickCount(void);
  * BOOL		IsWindow(HWND);
+ * HANDLE	LoadImageW(HINSTANCE, LPCWSTR, UINT, int, int, UINT);
  * HMODULE	LoadLibraryW(LPCWSTR);
  * HGLOBAL	LoadResource(HMODULE, HRSRC);
  * LPVOID	LockResource(HGLOBAL);
@@ -178,7 +191,7 @@
  */
 #include "htmlui.h"
 /******* """"""""""
- * int	HTMLUI_ASK(SOCKET, const char *);
+ * int	HTMLUI_ASK(SOCKET, const char *, const char *);
  * void	HTMLUI_BANNER_HIDE(void);
  * void	HTMLUI_BANNER_SHOW(const char *, SOCKET);
  * int	HTMLUI_NOTICE(const char *);
@@ -186,6 +199,11 @@
 #include "host.h"
 /******* """"""""
  * volatile LONG	G_RUNNING;
+ */
+#include "cursor.h"
+/******* """"""""""
+ * void	CURSOR_TAG_START(const char *);
+ * void	CURSOR_TAG_STOP(void);
  */
 /* **************************** [^] INCLUDES [^] **************************** */
 
@@ -235,17 +253,25 @@ static int
 	int		OK;
 
 	RESOURCE = FindResourceW(NULL, PAGE, MAKEINTRESOURCEW(23)); /* RT_HTML */
-	DATA = RESOURCE ? LoadResource(NULL, RESOURCE) : NULL;
-	SIZE = RESOURCE ? SizeofResource(NULL, RESOURCE) : 0;
+
+	if (RESOURCE)
+		DATA = LoadResource(NULL, RESOURCE);
+	else
+		DATA = NULL;
+
+	if (RESOURCE)
+		SIZE = SizeofResource(NULL, RESOURCE);
+	else
+		SIZE = 0;
+
 	if (!DATA || !SIZE)
-	{
 		return (0);
-	}
+
 	LEN = GetTempPathW(MAX_PATH - 64, DIR);
+
 	if (!LEN || LEN >= MAX_PATH - 64)
-	{
 		return (0);
-	}
+
 	swprintf(
 		PATH,
 		MAX_PATH,
@@ -263,17 +289,17 @@ static int
 		FILE_ATTRIBUTE_TEMPORARY,
 		NULL
 	);
+
 	if (FILE_HANDLE == INVALID_HANDLE_VALUE)
-	{
 		return (0);
-	}
+
 	OK = WriteFile(FILE_HANDLE, LockResource(DATA), SIZE, &DONE, NULL) &&
 		DONE == SIZE;
 	CloseHandle(FILE_HANDLE);
+
 	if (!OK)
-	{
 		DeleteFileW(PATH);
-	}
+
 	return (OK);
 }
 
@@ -287,17 +313,15 @@ static void
 
 	GetModuleFileNameW(NULL, EXE, MAX_PATH);
 	N = (size_t)swprintf(V_OUT, CAP, L"res://");
+
 	for (P = EXE; *P && N + 4 < CAP; ++P)
 	{
 		if (*P == L' ' || *P == L'#' || *P == L'%')
-		{
 			N += (size_t)swprintf(V_OUT + N, CAP - N, L"%%%02X", (unsigned)*P);
-		}
 		else
-		{
 			V_OUT[N++] = *P;
-		}
 	}
+
 	swprintf(V_OUT + N, CAP - N, L"/%ls", PAGE);
 }
 
@@ -320,22 +344,20 @@ static DWORD WINAPI
 	OleInitialize(NULL);
 	MSHTML = LoadLibraryW(L"mshtml.dll");
 	SHOW = NULL;
+
 	if (MSHTML)
-	{
 		SHOW = (T_SHOW_HTML_DIALOG)(void *)GetProcAddress(
 			MSHTML,
 			"ShowHTMLDialog"
 		);
-	}
+
 	HAVE_FILE = PAGE_FILE(D->PAGE, FILE_PATH);
+
 	if (HAVE_FILE)
-	{
 		lstrcpynW(URL, FILE_PATH, MAX_PATH);
-	}
 	else
-	{
 		PAGE_URL(D->PAGE, URL, sizeof(URL) / sizeof(URL[0]));
-	}
+
 	if (SHOW && SUCCEEDED(CreateURLMoniker(NULL, URL, &MONIKER)))
 	{
 		VariantInit(&V_IN);
@@ -343,22 +365,21 @@ static DWORD WINAPI
 		V_IN.vt = VT_BSTR;
 		V_IN.bstrVal = SysAllocString(D->ARGS);
 		D->HR = SHOW(NULL, MONIKER, &V_IN, (WCHAR *)D->OPTIONS, &V_OUT);
+
 		if (SUCCEEDED(D->HR) && V_OUT.vt == VT_BSTR && V_OUT.bstrVal)
-		{
 			lstrcpynW(D->RESULT, V_OUT.bstrVal, 32);
-		}
+
 		VariantClear(&V_IN);
 		VariantClear(&V_OUT);
 		IMoniker_Release(MONIKER);
 	}
+
 	if (HAVE_FILE)
-	{
 		DeleteFileW(FILE_PATH);
-	}
+
 	if (MSHTML)
-	{
 		FreeLibrary(MSHTML);
-	}
+
 	OleUninitialize();
 	return (0);
 }
@@ -368,12 +389,15 @@ static BOOL CALLBACK
 {
 	WCHAR	CLASS[64];
 
-	if (GetClassNameW(WINDOW, CLASS, 64) &&
-		lstrcmpW(CLASS, L"Internet Explorer_TridentDlgFrame") == 0)
+	if (
+		GetClassNameW(WINDOW, CLASS, 64) &&
+		lstrcmpW(CLASS, L"Internet Explorer_TridentDlgFrame") == 0
+	)
 	{
 		*(HWND *)PARAMETER = WINDOW;
 		return (FALSE);
 	}
+
 	return (TRUE);
 }
 
@@ -384,11 +408,42 @@ static HWND
 	HWND	FOUND;
 
 	FOUND = NULL;
+
 	if (D->THREAD_ID)
-	{
 		EnumThreadWindows(D->THREAD_ID, FIND_PROC, (LPARAM)&FOUND);
-	}
+
 	return (FOUND);
+}
+
+/* THE INWAY ICON IN THE TITLE AND THE TASKBAR, NOT MSHTML'S PLAIN PAGE */
+static void
+	SET_ICON(HWND WINDOW)
+{
+	HICON	BIG;
+	HICON	SMALL;
+
+	BIG = (HICON)LoadImageW(
+		GetModuleHandleW(NULL),
+		MAKEINTRESOURCEW(1),
+		IMAGE_ICON,
+		GetSystemMetrics(SM_CXICON),
+		GetSystemMetrics(SM_CYICON),
+		LR_SHARED
+	);
+	SMALL = (HICON)LoadImageW(
+		GetModuleHandleW(NULL),
+		MAKEINTRESOURCEW(1),
+		IMAGE_ICON,
+		GetSystemMetrics(SM_CXSMICON),
+		GetSystemMetrics(SM_CYSMICON),
+		LR_SHARED
+	);
+
+	if (BIG)
+		PostMessageW(WINDOW, WM_SETICON, ICON_BIG, (LPARAM)BIG);
+
+	if (SMALL)
+		PostMessageW(WINDOW, WM_SETICON, ICON_SMALL, (LPARAM)SMALL);
 }
 
 /* 1 WHEN THE OTHER SIDE CLOSED THE CONNECTION WHILE WE WAIT */
@@ -403,10 +458,10 @@ int
 	FD_SET(S, &READ);
 	TV.tv_sec = 0;
 	TV.tv_usec = 0;
+
 	if (select(0, &READ, NULL, NULL, &TV) == 1)
-	{
 		return (recv(S, &PEEK, 1, MSG_PEEK) <= 0);
-	}
+
 	return (0);
 }
 /*   /\   #==========================================================#   /\   */
@@ -453,19 +508,21 @@ int
 	int				GONE;
 
 	memset(&D, 0, sizeof(D));
+
 	/*
 	# THE PAGE PUTS THE NAME IN BOLD WHERE THE TITLE SAYS %s. "THROUGH THIS
 	# PC" HAS TWO NAMES, SO THAT TITLE COMES WRITTEN OUT ALREADY.
 	*/
 	if (TO)
-	{
 		TEXT_ADDF(&TITLE, LANG(STR_H_RELAY_TITLE), WHO, TO);
-	}
 	else
-	{
 		TEXT_ADDF(&TITLE, LANG(STR_H_TITLE), WHO);
-	}
-	BODY = TO ? LANG(STR_H_RELAY_TEXT) : LANG(STR_H_TEXT);
+
+	if (TO)
+		BODY = LANG(STR_H_RELAY_TEXT);
+	else
+		BODY = LANG(STR_H_TEXT);
+
 	TEXT_ADDF(
 		&ARGS,
 		"%s\n%s\n%s\n%s\n%s\n%s\n%d",
@@ -494,11 +551,14 @@ int
 		0,
 		&D.THREAD_ID
 	);
+
 	while (D.THREAD && WaitForSingleObject(D.THREAD, 250) == WAIT_TIMEOUT)
 	{
 		WINDOW = DIALOG_WINDOW(&D);
+
 		if (WINDOW && !SHOWN)
 		{
+			SET_ICON(WINDOW);
 			SetWindowPos(
 				WINDOW,
 				HWND_TOPMOST,
@@ -516,32 +576,38 @@ int
 			FlashWindowEx(&FLASH);
 			SHOWN = 1;
 		}
+
 		if (!GONE && S != INVALID_SOCKET && HTMLUI_PEER_GONE(S))
-		{
 			GONE = 1;
-		}
-		if (WINDOW && (GONE ||
-			GetTickCount() - START > (DWORD)(INWAY_ASK_SECONDS + 5) * 1000))
-		{
+
+		if (
+			WINDOW &&
+			(
+				GONE ||
+				GetTickCount() - START > (DWORD)(INWAY_ASK_SECONDS + 5) * 1000
+			)
+		)
 			PostMessageW(WINDOW, WM_CLOSE, 0, 0);
-		}
 	}
+
 	if (D.THREAD)
-	{
 		CloseHandle(D.THREAD);
-	}
+
 	free(D.ARGS);
+
 	if (GONE)
 	{
 		TEXT_FREE(&TITLE);
 		return (-1);
 	}
+
 	if (!D.THREAD || FAILED(D.HR))
 	{
 		ANSWER = ASK_FALLBACK(TITLE.DATA, BODY); /* NO MSHTML */
 		TEXT_FREE(&TITLE);
 		return (ANSWER);
 	}
+
 	TEXT_FREE(&TITLE);
 	return (lstrcmpW(D.RESULT, L"accept") == 0);
 }
@@ -557,12 +623,14 @@ static DWORD WINAPI
 {
 	(void)PARAMETER;
 	DIALOG_THREAD(&G__BANNER__);
+
 	/* DISCONNECT WAS CLICKED: END THE SESSION */
 	if (!G__BANNER_CLOSING__ && lstrcmpW(G__BANNER__.RESULT, L"stop") == 0)
 	{
 		InterlockedExchange(&G_RUNNING, 0);
 		shutdown(G__BANNER_SOCKET__, SD_BOTH);
 	}
+
 	return (0);
 }
 
@@ -599,16 +667,18 @@ void
 		0,
 		&G__BANNER__.THREAD_ID
 	);
+
 	if (!G__BANNER__.THREAD)
-	{
 		return ;
-	}
+
 	/* ON TOP OF EVERYTHING, BUT GIVE THE KEYBOARD BACK TO THE OLD WINDOW */
 	for (I = 0; I < 60; ++I)
 	{
 		WINDOW = DIALOG_WINDOW(&G__BANNER__);
+
 		if (WINDOW)
 		{
+			SET_ICON(WINDOW);
 			SetWindowPos(
 				WINDOW,
 				HWND_TOPMOST,
@@ -618,16 +688,15 @@ void
 				0,
 				SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
 			);
+
 			if (PREVIOUS && IsWindow(PREVIOUS))
-			{
 				SetForegroundWindow(PREVIOUS);
-			}
+
 			break ;
 		}
+
 		if (WaitForSingleObject(G__BANNER__.THREAD, 50) == WAIT_OBJECT_0)
-		{
 			break ;
-		}
 	}
 }
 
@@ -638,26 +707,24 @@ void
 	int		I;
 
 	if (!G__BANNER__.THREAD)
-	{
 		return ;
-	}
+
 	InterlockedExchange(&G__BANNER_CLOSING__, 1);
+
 	for (I = 0; I < 50; ++I)
 	{
 		WINDOW = DIALOG_WINDOW(&G__BANNER__);
+
 		if (WINDOW)
-		{
 			PostMessageW(WINDOW, WM_CLOSE, 0, 0);
-		}
+
 		if (WaitForSingleObject(G__BANNER__.THREAD, 100) == WAIT_OBJECT_0)
-		{
 			break ;
-		}
 	}
+
 	if (WaitForSingleObject(G__BANNER__.THREAD, 0) != WAIT_OBJECT_0)
-	{
 		return ; /* STILL BUSY: LEAVE ITS MEMORY ALONE */
-	}
+
 	CloseHandle(G__BANNER__.THREAD);
 	free(G__BANNER__.ARGS);
 	memset(&G__BANNER__, 0, sizeof(G__BANNER__));
@@ -677,22 +744,31 @@ int
 	int	QUIET;
 
 	HTMLUI_BANNER_SHOW(WHO, INVALID_SOCKET);
+
 	if (!G__BANNER__.THREAD)
-	{
 		return (0);
-	}
+
+	CURSOR_TAG_START(WHO); /* THE OTHER PC'S MOUSE, WITH ITS NAME */
 	QUIET = 0;
+
 	while (WaitForSingleObject(G__BANNER__.THREAD, 2000) == WAIT_TIMEOUT)
 	{
-		QUIET = SESSION_ACTIVE() ? 0 : QUIET + 1;
+		if (SESSION_ACTIVE())
+			QUIET = 0;
+		else
+			QUIET = QUIET + 1;
+
 		if (QUIET >= 2)
 		{
+			CURSOR_TAG_STOP();
 			HTMLUI_BANNER_HIDE();
 			return (0);
 		}
 	}
+
 	STOPPED = !G__BANNER_CLOSING__ &&
 		lstrcmpW(G__BANNER__.RESULT, L"stop") == 0;
+	CURSOR_TAG_STOP();
 	HTMLUI_BANNER_HIDE();
 	return (STOPPED);
 }

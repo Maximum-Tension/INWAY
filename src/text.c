@@ -77,19 +77,23 @@ void
 
 	if (TEXT->LEN + N + 1 > TEXT->CAP)
 	{
-		NEW_CAP = TEXT->CAP ? TEXT->CAP : 256;
+		if (TEXT->CAP)
+			NEW_CAP = TEXT->CAP;
+		else
+			NEW_CAP = 256;
+
 		while (TEXT->LEN + N + 1 > NEW_CAP)
-		{
 			NEW_CAP *= 2;
-		}
+
 		NEW_DATA = (char *)realloc(TEXT->DATA, NEW_CAP);
+
 		if (!NEW_DATA)
-		{
 			return ;
-		}
+
 		TEXT->DATA = NEW_DATA;
 		TEXT->CAP = NEW_CAP;
 	}
+
 	memcpy(TEXT->DATA + TEXT->LEN, STRING, N);
 	TEXT->LEN += N;
 	TEXT->DATA[TEXT->LEN] = '\0';
@@ -112,20 +116,21 @@ void
 	va_copy(COPY, A);
 	SIZE = vsnprintf(SMALL, sizeof(SMALL), FORMAT, COPY);
 	va_end(COPY);
+
 	if (SIZE < 0)
-	{
 		return ;
-	}
+
 	if ((size_t)SIZE < sizeof(SMALL))
 	{
 		TEXT_ADDN(TEXT, SMALL, (size_t)SIZE);
 		return ;
 	}
+
 	BIG = (char *)malloc((size_t)SIZE + 1);
+
 	if (!BIG)
-	{
 		return ;
-	}
+
 	vsnprintf(BIG, (size_t)SIZE + 1, FORMAT, A);
 	TEXT_ADDN(TEXT, BIG, (size_t)SIZE);
 	free(BIG);
@@ -157,15 +162,15 @@ WCHAR
 	WCHAR	*OUTPUT;
 
 	SIZE = MultiByteToWideChar(CP_UTF8, 0, STRING, -1, NULL, 0);
+
 	if (SIZE <= 0)
-	{
 		SIZE = 1;
-	}
+
 	OUTPUT = (WCHAR *)calloc((size_t)SIZE, sizeof(WCHAR));
+
 	if (OUTPUT)
-	{
 		MultiByteToWideChar(CP_UTF8, 0, STRING, -1, OUTPUT, SIZE);
-	}
+
 	return (OUTPUT);
 }
 
@@ -176,14 +181,14 @@ char
 	char	*OUTPUT;
 
 	SIZE = WideCharToMultiByte(CP_UTF8, 0, STRING, -1, NULL, 0, NULL, NULL);
+
 	if (SIZE <= 0)
-	{
 		SIZE = 1;
-	}
+
 	OUTPUT = (char *)calloc((size_t)SIZE, 1);
+
 	if (OUTPUT)
-	{
 		WideCharToMultiByte(CP_UTF8, 0, STRING, -1, OUTPUT, SIZE, NULL, NULL);
-	}
+
 	return (OUTPUT);
 }

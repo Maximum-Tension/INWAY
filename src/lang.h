@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/11/24 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/09 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -142,6 +142,7 @@ enum	E_STR
 	STR_C_GOT,
 	STR_C_TOO_BIG,
 	STR_C_CANT_READ,
+	STR_C_PASTING,
 	/* ADMIN RIGHTS FOR ONE SESSION */
 	STR_N_ADMIN_ASK,
 	STR_N_ADMIN_NO,
@@ -154,6 +155,15 @@ enum	E_STR
 	STR_NAME,
 	STR_LOOKING,
 	STR_NO_SUCH_NAME,
+	/* TOO MANY WRONG CODES */
+	STR_N_BANNED,
+	STR_R_BANNED_T,
+	STR_R_BANNED,
+	STR_R_BANNED_WAIT,
+	STR_BANNED_RETRY,
+	STR_TIME_H,
+	STR_TIME_M,
+	STR_TIME_S,
 	STR__COUNT
 };
 

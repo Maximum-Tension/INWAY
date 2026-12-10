@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/11/24 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/09 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -204,16 +204,18 @@ int
 	int			DONE;
 
 	P = (const char *)BUFFER;
+
 	while (SIZE > 0)
 	{
 		DONE = send(S, P, SIZE, 0);
+
 		if (DONE <= 0)
-		{
 			return (0);
-		}
+
 		P += DONE;
 		SIZE -= DONE;
 	}
+
 	return (1);
 }
 
@@ -224,16 +226,18 @@ int
 	int		DONE;
 
 	P = (char *)BUFFER;
+
 	while (SIZE > 0)
 	{
 		DONE = recv(S, P, SIZE, 0);
+
 		if (DONE <= 0)
-		{
 			return (0);
-		}
+
 		P += DONE;
 		SIZE -= DONE;
 	}
+
 	return (1);
 }
 
@@ -246,18 +250,16 @@ static int
 
 	A = IP >> 24;
 	B = (IP >> 16) & 255;
+
 	if (A == 0 || A == 127 || (A == 169 && B == 254))
-	{
 		return (0);
-	}
+
 	if (A == 192 && B == 168)
-	{
 		return (3);
-	}
+
 	if (A == 10 || (A == 172 && B >= 16 && B <= 31))
-	{
 		return (2);
-	}
+
 	return (1);
 }
 
@@ -284,54 +286,62 @@ uint32_t
 
 	ROUTED = 0;
 	U = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+
 	if (U != INVALID_SOCKET)
 	{
 		memset(&TARGET, 0, sizeof(TARGET));
 		TARGET.sin_family = AF_INET;
 		TARGET.sin_port = htons(53);
 		TARGET.sin_addr.s_addr = inet_addr("8.8.8.8");
+
 		if (connect(U, (struct sockaddr *)&TARGET, sizeof(TARGET)) == 0)
 		{
 			SIZE = sizeof(ME);
 			memset(&ME, 0, sizeof(ME));
+
 			if (getsockname(U, (struct sockaddr *)&ME, &SIZE) == 0)
-			{
 				ROUTED = ntohl(ME.sin_addr.s_addr);
-			}
 		}
+
 		closesocket(U);
 	}
+
 	BEST = 0;
 	BEST_SCORE = 0;
+
 	if (gethostname(NAME, sizeof(NAME)) == 0)
 	{
 		memset(&HINTS, 0, sizeof(HINTS));
 		HINTS.ai_family = AF_INET;
 		LIST = NULL;
+
 		if (getaddrinfo(NAME, NULL, &HINTS, &LIST) == 0)
 		{
 			for (P = LIST; P; P = P->ai_next)
 			{
 				IP = ntohl(((struct sockaddr_in *)P->ai_addr)->sin_addr.s_addr);
 				SCORE = LAN_RANK(IP);
+
 				if (!SCORE)
-				{
 					continue ;
-				}
-				SCORE += (IP == ROUTED) ? 4 : 0;
+
+				if (IP == ROUTED)
+					SCORE += 4;
+
 				if (SCORE > BEST_SCORE)
 				{
 					BEST_SCORE = SCORE;
 					BEST = IP;
 				}
 			}
+
 			freeaddrinfo(LIST);
 		}
 	}
+
 	if (!BEST && LAN_RANK(ROUTED))
-	{
 		BEST = ROUTED;
-	}
+
 	return (BEST);
 }
 
@@ -355,12 +365,17 @@ void
 {
 	uint32_t	BASE;
 
-	BASE = G_MY_IP ? G_MY_IP : HOME_NET;
+	if (G_MY_IP)
+		BASE = G_MY_IP;
+	else
+		BASE = HOME_NET;
+
 	if ((IP >> 16) == (BASE >> 16))
 	{
 		snprintf(OUTPUT, CAP, "%u.%u", (IP >> 8) & 255, IP & 255);
 		return ;
 	}
+
 	IP_FULL(IP, OUTPUT, CAP);
 }
 
@@ -388,28 +403,26 @@ int
 	int			LETTER;
 
 	while (*INPUT == ' ' || *INPUT == '\t')
-	{
 		++INPUT;
-	}
+
 	LEN = 0;
 	LETTER = 0;
+
 	for (P = INPUT; *P && *P != ' ' && *P != '\t'; ++P)
 	{
 		if ((*P >= 'A' && *P <= 'Z') || (*P >= 'a' && *P <= 'z'))
-		{
 			LETTER = 1;
-		}
-		else if (!((*P >= '0' && *P <= '9') || *P == '-' || *P == '.' ||
-			*P == '_'))
-		{
+		else if (
+			!((*P >= '0' && *P <= '9') || *P == '-' || *P == '.' || *P == '_')
+		)
 			return (0);
-		}
+
 		++LEN;
 	}
+
 	if (!LETTER || !LEN || LEN > 63 || LEN >= CAP)
-	{
 		return (0);
-	}
+
 	memcpy(OUTPUT, INPUT, LEN);
 	OUTPUT[LEN] = '\0';
 	return (1);
@@ -436,22 +449,28 @@ static int
 	size_t	LEN;
 
 	LEN = strcspn(NAME, ".");
+
 	if (!LEN || LEN >= sizeof(MINE))
-	{
 		return (0);
-	}
+
 	SIZE = sizeof(MINE);
-	if (GetComputerNameExA(ComputerNamePhysicalDnsHostname, MINE, &SIZE) &&
-		strlen(MINE) == LEN && _strnicmp(MINE, NAME, LEN) == 0)
-	{
+
+	if (
+		GetComputerNameExA(ComputerNamePhysicalDnsHostname, MINE, &SIZE) &&
+		strlen(MINE) == LEN &&
+		_strnicmp(MINE, NAME, LEN) == 0
+	)
 		return (1);
-	}
+
 	SIZE = sizeof(MINE);
-	if (GetComputerNameA(MINE, &SIZE) && strlen(MINE) == LEN &&
-		_strnicmp(MINE, NAME, LEN) == 0)
-	{
+
+	if (
+		GetComputerNameA(MINE, &SIZE) &&
+		strlen(MINE) == LEN &&
+		_strnicmp(MINE, NAME, LEN) == 0
+	)
 		return (1);
-	}
+
 	return (0);
 }
 
@@ -485,34 +504,45 @@ static void
 	uint32_t			MASK;
 
 	LEN = snprintf(PACKET, sizeof(PACKET), "%s%s", ASK_TEXT, NAME);
+
 	if (LEN <= 0 || LEN >= (int)sizeof(PACKET))
-	{
 		return ;
-	}
+
 	memset(&TO, 0, sizeof(TO));
 	TO.sin_family = AF_INET;
 	TO.sin_port = htons(INWAY_PORT);
 	TO.sin_addr.s_addr = htonl(INADDR_BROADCAST);
 	sendto(U, PACKET, LEN, 0, (struct sockaddr *)&TO, sizeof(TO));
 	BYTES = 0;
-	if (WSAIoctl(U, SIO_GET_INTERFACE_LIST, NULL, 0, CARDS, sizeof(CARDS),
-		&BYTES, NULL, NULL) != 0)
-	{
+
+	if (
+		WSAIoctl(
+			U,
+			SIO_GET_INTERFACE_LIST,
+			NULL,
+			0,
+			CARDS,
+			sizeof(CARDS),
+			&BYTES,
+			NULL,
+			NULL
+		) != 0
+	)
 		return ;
-	}
+
 	COUNT = (int)(BYTES / sizeof(INTERFACE_INFO));
+
 	for (I = 0; I < COUNT; ++I)
 	{
 		if (!(CARDS[I].iiFlags & IFF_UP) || (CARDS[I].iiFlags & IFF_LOOPBACK))
-		{
 			continue ;
-		}
+
 		ADDRESS = ntohl(CARDS[I].iiAddress.AddressIn.sin_addr.s_addr);
 		MASK = ntohl(CARDS[I].iiNetmask.AddressIn.sin_addr.s_addr);
+
 		if (!LAN_RANK(ADDRESS) || !MASK || MASK == 0XFFFFFFFFU)
-		{
 			continue ;
-		}
+
 		TO.sin_addr.s_addr = htonl(ADDRESS | ~MASK);
 		sendto(U, PACKET, LEN, 0, (struct sockaddr *)&TO, sizeof(TO));
 	}
@@ -527,20 +557,22 @@ static SOCKET
 	BOOL				YES;
 
 	U = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+
 	if (U == INVALID_SOCKET)
-	{
 		return (INVALID_SOCKET);
-	}
+
 	YES = TRUE;
 	setsockopt(U, SOL_SOCKET, SO_BROADCAST, (const char *)&YES, sizeof(YES));
 	memset(&A, 0, sizeof(A));
 	A.sin_family = AF_INET;
 	A.sin_addr.s_addr = htonl(INADDR_ANY);
+
 	if (bind(U, (struct sockaddr *)&A, sizeof(A)) != 0)
 	{
 		closesocket(U);
 		return (INVALID_SOCKET);
 	}
+
 	ASK_SEND(U, NAME);
 	return (U);
 }
@@ -561,37 +593,42 @@ static int
 	int					GOT;
 
 	LAST_SENT = START;
+
 	for (;;)
 	{
 		PASSED = GetTickCount() - START;
+
 		if (PASSED >= WAIT_MS)
-		{
 			return (0);
-		}
+
 		if (GetTickCount() - LAST_SENT >= ASK_EVERY_MS)
 		{
 			ASK_SEND(U, NAME); /* A BROADCAST CAN GET LOST */
 			LAST_SENT = GetTickCount();
 		}
+
 		FD_ZERO(&READ);
 		FD_SET(U, &READ);
 		TV.tv_sec = 0;
 		TV.tv_usec = 50000;
+
 		if (select(0, &READ, NULL, NULL, &TV) <= 0)
-		{
 			continue ;
-		}
+
 		SIZE = sizeof(FROM);
 		GOT = recvfrom(U, PACKET, sizeof(PACKET) - 1, 0,
 			(struct sockaddr *)&FROM, &SIZE);
+
 		if (GOT <= (int)LEN)
-		{
 			continue ;
-		}
+
 		PACKET[GOT] = '\0';
-		if (memcmp(PACKET, ANSWER_TEXT, LEN) == 0 &&
+
+		if (
+			memcmp(PACKET, ANSWER_TEXT, LEN) == 0 &&
 			SAME_NAME(NAME, PACKET + LEN) &&
-			LAN_RANK(ntohl(FROM.sin_addr.s_addr)))
+			LAN_RANK(ntohl(FROM.sin_addr.s_addr))
+		)
 		{
 			*OUTPUT = ntohl(FROM.sin_addr.s_addr);
 			return (1);
@@ -613,25 +650,27 @@ static DWORD WINAPI
 	int					REPLY_LEN;
 
 	U = (SOCKET)(UINT_PTR)PARAMETER;
+
 	for (;;)
 	{
 		SIZE = sizeof(FROM);
 		GOT = recvfrom(U, PACKET, sizeof(PACKET) - 1, 0,
 			(struct sockaddr *)&FROM, &SIZE);
+
 		if (GOT == SOCKET_ERROR)
 		{
 			Sleep(50); /* AN OLD "PORT UNREACHABLE" OR A BAD PACKET */
 			continue ;
 		}
+
 		if (GOT <= (int)LEN)
-		{
 			continue ;
-		}
+
 		PACKET[GOT] = '\0';
+
 		if (memcmp(PACKET, ASK_TEXT, LEN) != 0 || !IS_MY_NAME(PACKET + LEN))
-		{
 			continue ;
-		}
+
 		REPLY_LEN = snprintf(
 			REPLY,
 			sizeof(REPLY),
@@ -639,11 +678,11 @@ static DWORD WINAPI
 			ANSWER_TEXT,
 			PACKET + LEN
 		);
+
 		if (REPLY_LEN > 0 && REPLY_LEN < (int)sizeof(REPLY))
-		{
 			sendto(U, REPLY, REPLY_LEN, 0, (struct sockaddr *)&FROM, SIZE);
-		}
 	}
+
 	return (0);
 }
 
@@ -660,29 +699,32 @@ void
 	HANDLE					T;
 
 	if (InterlockedExchange(&STARTED, 1))
-	{
 		return ;
-	}
+
 	U = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+
 	if (U == INVALID_SOCKET)
-	{
 		return ;
-	}
+
 	memset(&A, 0, sizeof(A));
 	A.sin_family = AF_INET;
 	A.sin_port = htons(INWAY_PORT);
 	A.sin_addr.s_addr = htonl(INADDR_ANY);
+
 	if (bind(U, (struct sockaddr *)&A, sizeof(A)) != 0)
 	{
 		closesocket(U);
 		return ;
 	}
+
 	T = CreateThread(NULL, 0, ANSWER_THREAD, (LPVOID)(UINT_PTR)U, 0, NULL);
+
 	if (!T)
 	{
 		closesocket(U);
 		return ;
 	}
+
 	CloseHandle(T);
 }
 
@@ -713,20 +755,24 @@ static int
 	LIST = NULL;
 	BEST = 0;
 	FOUND = 0;
+
 	if (getaddrinfo(NAME, NULL, &HINTS, &LIST) == 0 && LIST)
 	{
 		for (P = LIST; P; P = P->ai_next)
 		{
 			IP = ntohl(((struct sockaddr_in *)P->ai_addr)->sin_addr.s_addr);
 			RANK = LAN_RANK(IP);
+
 			if (RANK > BEST)
 			{
 				BEST = RANK;
 				FOUND = IP;
 			}
 		}
+
 		freeaddrinfo(LIST);
 	}
+
 	if (U != INVALID_SOCKET)
 	{
 		if (ASK_WAIT(U, NAME, BEST ? ASK_SHORT_MS : ASK_LONG_MS, &IP))
@@ -734,12 +780,13 @@ static int
 			FOUND = IP;
 			BEST = 1;
 		}
+
 		closesocket(U);
 	}
+
 	if (!BEST)
-	{
 		return (2);
-	}
+
 	*OUTPUT = FOUND;
 	return (0);
 }
@@ -765,6 +812,7 @@ int
 	NB = 1;
 	ioctlsocket(S, FIONBIO, &NB);
 	OK = (connect(S, (struct sockaddr *)&A, sizeof(A)) == 0);
+
 	if (!OK && WSAGetLastError() == WSAEWOULDBLOCK)
 	{
 		FD_ZERO(&W);
@@ -775,6 +823,7 @@ int
 		TV.tv_usec = 0;
 		OK = (select(0, NULL, &W, &E, &TV) == 1 && FD_ISSET(S, &W));
 	}
+
 	NB = 0;
 	ioctlsocket(S, FIONBIO, &NB);
 	return (OK);
@@ -796,70 +845,72 @@ int
 	int			DIGITS;
 
 	if (ADDRESS_NAME(INPUT, CLEAN, sizeof(CLEAN)))
-	{
 		return (RESOLVE_NAME(CLEAN, OUTPUT));
-	}
+
 	LEN = 0;
+
 	for (P = INPUT; *P && LEN + 1 < sizeof(CLEAN); ++P)
 	{
 		if (*P >= '0' && *P <= '9')
-		{
 			CLEAN[LEN++] = *P;
-		}
 		else if (*P == '.' || *P == ',' || *P == ' ' || *P == '-' || *P == '\t')
 		{
 			if (LEN && CLEAN[LEN - 1] != '.')
-			{
 				CLEAN[LEN++] = '.';
-			}
 		}
 		else
-		{
 			return (1);
-		}
 	}
+
 	while (LEN && CLEAN[LEN - 1] == '.')
-	{
 		--LEN;
-	}
+
 	CLEAN[LEN] = '\0';
+
 	if (!LEN)
-	{
 		return (1);
-	}
+
 	COUNT = 0;
 	VALUE = 0;
 	DIGITS = 0;
+
 	for (P = CLEAN; ; ++P)
 	{
 		if (*P == '.' || *P == '\0')
 		{
 			if (!DIGITS || DIGITS > 3 || VALUE > 255 || COUNT == 4)
-			{
 				return (1);
-			}
+
 			PARTS[COUNT++] = VALUE;
 			VALUE = 0;
 			DIGITS = 0;
+
 			if (*P == '\0')
-			{
 				break ;
-			}
+
 			continue ;
 		}
+
 		VALUE = VALUE * 10 + (uint32_t)(*P - '0');
 		++DIGITS;
 	}
+
 	if (COUNT < 2 && !G_MY_IP)
-	{
 		return (1); /* "39" ALONE NEEDS THE THIRD NUMBER TOO */
-	}
-	BASE = G_MY_IP ? G_MY_IP : HOME_NET;
-	IP = (COUNT < 4) ? (BASE >> (8 * COUNT)) << (8 * COUNT) : 0;
+
+	if (G_MY_IP)
+		BASE = G_MY_IP;
+	else
+		BASE = HOME_NET;
+
+	if (COUNT < 4)
+		IP = (BASE >> (8 * COUNT)) << (8 * COUNT);
+	else
+		IP = 0;
+
 	for (K = 0; K < COUNT; ++K)
-	{
 		IP |= PARTS[K] << (8 * (COUNT - 1 - K));
-	}
+
 	*OUTPUT = IP;
 	return (0);
 }
@@ -899,14 +950,13 @@ int
 	HDR.BYTES = LA + LB;
 	EnterCriticalSection(&LINK->LOCK);
 	OK = SEND_ALL(LINK->S, &HDR, sizeof(HDR));
+
 	if (OK && LA)
-	{
 		OK = SEND_ALL(LINK->S, A, (int)LA);
-	}
+
 	if (OK && LB)
-	{
 		OK = SEND_ALL(LINK->S, B, (int)LB);
-	}
+
 	LeaveCriticalSection(&LINK->LOCK);
 	return (OK);
 }
@@ -929,23 +979,22 @@ int
 	uint8_t				*BIGGER;
 
 	if (!RECV_ALL(S, &HDR, sizeof(HDR)) || HDR.BYTES > MAX)
-	{
 		return (0);
-	}
+
 	if (HDR.BYTES + 1 > *CAP || !*BUFFER)
 	{
 		BIGGER = (uint8_t *)realloc(*BUFFER, HDR.BYTES + 1);
+
 		if (!BIGGER)
-		{
 			return (0);
-		}
+
 		*BUFFER = BIGGER;
 		*CAP = HDR.BYTES + 1;
 	}
+
 	if (HDR.BYTES && !RECV_ALL(S, *BUFFER, (int)HDR.BYTES))
-	{
 		return (0);
-	}
+
 	*TYPE = HDR.TYPE;
 	*SIZE = HDR.BYTES;
 	return (1);
@@ -974,43 +1023,56 @@ int
 	int						ACTIVE;
 
 	IPHLP = LoadLibraryW(L"iphlpapi.dll");
-	GET_TABLE = IPHLP ?
-		(T_GET_TABLE)(void *)GetProcAddress(IPHLP, "GetExtendedTcpTable") :
-		NULL;
+
+	if (IPHLP)
+		GET_TABLE = (T_GET_TABLE)(void *)GetProcAddress(
+			IPHLP,
+			"GetExtendedTcpTable"
+		);
+	else
+		GET_TABLE = NULL;
+
 	if (!GET_TABLE)
 	{
 		if (IPHLP)
-		{
 			FreeLibrary(IPHLP);
-		}
+
 		return (1); /* CAN NOT TELL: BETTER WAIT */
 	}
+
 	ACTIVE = 0;
 	SIZE = 0;
 	GET_TABLE(NULL, &SIZE, FALSE, AF_INET, TCP_TABLE_OWNER_PID_CONNECTIONS, 0);
-	TABLE = SIZE ? (MIB_TCPTABLE_OWNER_PID *)malloc(SIZE) : NULL;
-	if (TABLE && GET_TABLE(
-		TABLE,
-		&SIZE,
-		FALSE,
-		AF_INET,
-		TCP_TABLE_OWNER_PID_CONNECTIONS,
-		0
-	) == NO_ERROR)
+
+	if (SIZE)
+		TABLE = (MIB_TCPTABLE_OWNER_PID *)malloc(SIZE);
+	else
+		TABLE = NULL;
+
+	if (
+		TABLE &&
+		GET_TABLE(
+			TABLE,
+			&SIZE,
+			FALSE,
+			AF_INET,
+			TCP_TABLE_OWNER_PID_CONNECTIONS,
+			0
+		) == NO_ERROR
+	)
 	{
 		for (I = 0; I < TABLE->dwNumEntries; ++I)
 		{
-			if (TABLE->table[I].dwState == MIB_TCP_STATE_ESTAB &&
-				ntohs((u_short)TABLE->table[I].dwLocalPort) == INWAY_PORT)
-			{
+			if (
+				TABLE->table[I].dwState == MIB_TCP_STATE_ESTAB &&
+				ntohs((u_short)TABLE->table[I].dwLocalPort) == INWAY_PORT
+			)
 				ACTIVE = 1;
-			}
 		}
 	}
 	else
-	{
 		ACTIVE = 1;
-	}
+
 	free(TABLE);
 	FreeLibrary(IPHLP);
 	return (ACTIVE);

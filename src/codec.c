@@ -199,12 +199,15 @@ size_t
 	PREV = 0;
 	RUN = 0;
 	N = 0;
+
 	for (Y = 0; Y < H; ++Y)
 	{
 		ROW = SOURCE + (size_t)Y * (size_t)STRIDE;
+
 		for (X = 0; X < W; ++X)
 		{
 			PIXEL = ROW[X] & 0XFFFFFF;
+
 			if (PIXEL == PREV)
 			{
 				if (++RUN == 62)
@@ -212,32 +215,45 @@ size_t
 					OUTPUT[N++] = OP_RUN | 61;
 					RUN = 0;
 				}
+
 				continue ;
 			}
+
 			if (RUN)
 			{
 				OUTPUT[N++] = (uint8_t)(OP_RUN | (RUN - 1));
 				RUN = 0;
 			}
+
 			SLOT = PIXEL_HASH(PIXEL);
+
 			if (INDEX[SLOT] == PIXEL)
-			{
 				OUTPUT[N++] = (uint8_t)SLOT;
-			}
 			else
 			{
 				INDEX[SLOT] = PIXEL;
 				DR = (int8_t)(uint8_t)((PIXEL >> 16) - (PREV >> 16));
 				DG = (int8_t)(uint8_t)((PIXEL >> 8) - (PREV >> 8));
 				DB = (int8_t)(uint8_t)(PIXEL - PREV);
-				if (DR >= -2 && DR <= 1 && DG >= -2 && DG <= 1 &&
-					DB >= -2 && DB <= 1)
-				{
+
+				if (
+					DR >= -2 &&
+					DR <= 1 &&
+					DG >= -2 &&
+					DG <= 1 &&
+					DB >= -2 &&
+					DB <= 1
+				)
 					OUTPUT[N++] = (uint8_t)(OP_DIFF |
 						((DR + 2) << 4) | ((DG + 2) << 2) | (DB + 2));
-				}
-				else if (DG >= -32 && DG <= 31 && DR - DG >= -8 &&
-					DR - DG <= 7 && DB - DG >= -8 && DB - DG <= 7)
+				else if (
+					DG >= -32 &&
+					DG <= 31 &&
+					DR - DG >= -8 &&
+					DR - DG <= 7 &&
+					DB - DG >= -8 &&
+					DB - DG <= 7
+				)
 				{
 					OUTPUT[N++] = (uint8_t)(OP_LUMA | (DG + 32));
 					OUTPUT[N++] = (uint8_t)(
@@ -252,13 +268,14 @@ size_t
 					OUTPUT[N++] = (uint8_t)PIXEL;
 				}
 			}
+
 			PREV = PIXEL;
 		}
 	}
+
 	if (RUN)
-	{
 		OUTPUT[N++] = (uint8_t)(OP_RUN | (RUN - 1));
-	}
+
 	return (N);
 }
 
@@ -290,9 +307,11 @@ int
 	PREV = 0;
 	RUN = 0;
 	I = 0;
+
 	for (Y = 0; Y < H; ++Y)
 	{
 		ROW = TARGET + (size_t)Y * (size_t)STRIDE;
+
 		for (X = 0; X < W; ++X)
 		{
 			if (RUN > 0)
@@ -301,49 +320,52 @@ int
 				ROW[X] = PREV;
 				continue ;
 			}
+
 			if (I >= SIZE)
-			{
 				return (0);
-			}
+
 			OP = BYTES[I++];
+
 			if (OP == OP_RGB)
 			{
 				if (I + 3 > SIZE)
-				{
 					return (0);
-				}
+
 				PREV = ((uint32_t)BYTES[I] << 16) |
 					((uint32_t)BYTES[I + 1] << 8) | BYTES[I + 2];
 				I += 3;
 				INDEX[PIXEL_HASH(PREV)] = PREV;
 			}
 			else if (OP == 0XFF)
-			{
 				return (0);
-			}
 			else
 			{
 				R = (PREV >> 16) & 255;
 				G = (PREV >> 8) & 255;
 				B = PREV & 255;
+
 				switch (OP & 0XC0)
 				{
 					case (0X00):
+					{
 						PREV = INDEX[OP & 63];
-						break ;
+					}
+					break ;
 					case (OP_DIFF):
+					{
 						R = (R + ((OP >> 4) & 3) - 2) & 255;
 						G = (G + ((OP >> 2) & 3) - 2) & 255;
 						B = (B + (OP & 3) - 2) & 255;
 						PREV = ((uint32_t)R << 16) | ((uint32_t)G << 8) |
 							(uint32_t)B;
 						INDEX[PIXEL_HASH(PREV)] = PREV;
-						break ;
+					}
+					break ;
 					case (OP_LUMA):
+					{
 						if (I >= SIZE)
-						{
 							return (0);
-						}
+
 						B2 = BYTES[I++];
 						DG = (OP & 63) - 32;
 						R = (R + DG + ((B2 >> 4) & 15) - 8) & 255;
@@ -352,15 +374,20 @@ int
 						PREV = ((uint32_t)R << 16) | ((uint32_t)G << 8) |
 							(uint32_t)B;
 						INDEX[PIXEL_HASH(PREV)] = PREV;
-						break ;
+					}
+					break ;
 					default:
+					{
 						RUN = OP & 63; /* THIS PIXEL + RUN MORE */
-						break ;
+					}
+					break ;
 				}
 			}
+
 			ROW[X] = PREV;
 		}
 	}
+
 	return (I == SIZE && RUN == 0);
 }
 
@@ -382,10 +409,10 @@ int
 		&IID_IWICImagingFactory,
 		&J->FACTORY
 	);
+
 	if (FAILED(HR))
-	{
 		J->FACTORY = NULL;
-	}
+
 	return (J->FACTORY != NULL);
 }
 
@@ -393,14 +420,13 @@ void
 	JPEG_CLOSE(struct S_JPEG *J)
 {
 	if (J->FACTORY)
-	{
 		IWICImagingFactory_Release((IWICImagingFactory *)J->FACTORY);
-	}
+
 	free(J->TEMP);
+
 	if (J->COM)
-	{
 		CoUninitialize();
-	}
+
 	memset(J, 0, sizeof(*J));
 }
 
@@ -424,20 +450,23 @@ static int
 
 	*ROW_BYTES = (UINT)((W * 3 + 3) & ~3);
 	NEED = (size_t)*ROW_BYTES * (size_t)H;
+
 	if (NEED > J->TEMP_CAP)
 	{
 		BIGGER = (uint8_t *)realloc(J->TEMP, NEED);
+
 		if (!BIGGER)
-		{
 			return (0);
-		}
+
 		J->TEMP = BIGGER;
 		J->TEMP_CAP = NEED;
 	}
+
 	for (Y = 0; Y < H; ++Y)
 	{
 		ROW = SOURCE + (size_t)Y * (size_t)STRIDE;
 		D = J->TEMP + (size_t)Y * *ROW_BYTES;
+
 		for (X = 0; X < W; ++X)
 		{
 			D[0] = (uint8_t)ROW[X];
@@ -446,6 +475,7 @@ static int
 			D += 3;
 		}
 	}
+
 	return (1);
 }
 
@@ -476,31 +506,37 @@ int
 	int						OK;
 
 	F = (IWICImagingFactory *)J->FACTORY;
+
 	if (!F || !TO_24_BIT(J, SOURCE, STRIDE, W, H, &ROW_BYTES))
-	{
 		return (0);
-	}
+
 	OK = 0;
 	STREAM = NULL;
 	ENCODER = NULL;
 	FRAME = NULL;
 	BAG = NULL;
+
 	if (FAILED(CreateStreamOnHGlobal(NULL, TRUE, &STREAM)))
-	{
 		return (0);
-	}
-	if (SUCCEEDED(IWICImagingFactory_CreateEncoder(
-		F,
-		&GUID_ContainerFormatJpeg,
-		NULL,
-		&ENCODER
-	)) &&
-		SUCCEEDED(IWICBitmapEncoder_Initialize(
-			ENCODER,
-			STREAM,
-			WICBitmapEncoderNoCache
-		)) &&
-		SUCCEEDED(IWICBitmapEncoder_CreateNewFrame(ENCODER, &FRAME, &BAG)))
+
+	if (
+		SUCCEEDED(
+			IWICImagingFactory_CreateEncoder(
+				F,
+				&GUID_ContainerFormatJpeg,
+				NULL,
+				&ENCODER
+			)
+		) &&
+		SUCCEEDED(
+			IWICBitmapEncoder_Initialize(
+				ENCODER,
+				STREAM,
+				WICBitmapEncoderNoCache
+			)
+		) &&
+		SUCCEEDED(IWICBitmapEncoder_CreateNewFrame(ENCODER, &FRAME, &BAG))
+	)
 	{
 		memset(&OPTION, 0, sizeof(OPTION));
 		OPTION.pstrName = L"ImageQuality";
@@ -509,25 +545,34 @@ int
 		VALUE.fltVal = JPEG_QUALITY;
 		IPropertyBag2_Write(BAG, 1, &OPTION, &VALUE);
 		FORMAT = GUID_WICPixelFormat24bppBGR;
-		if (SUCCEEDED(IWICBitmapFrameEncode_Initialize(FRAME, BAG)) &&
+
+		if (
+			SUCCEEDED(IWICBitmapFrameEncode_Initialize(FRAME, BAG)) &&
 			SUCCEEDED(IWICBitmapFrameEncode_SetSize(FRAME, (UINT)W, (UINT)H)) &&
 			SUCCEEDED(IWICBitmapFrameEncode_SetPixelFormat(FRAME, &FORMAT)) &&
 			IsEqualGUID(&FORMAT, &GUID_WICPixelFormat24bppBGR) &&
-			SUCCEEDED(IWICBitmapFrameEncode_WritePixels(
-				FRAME,
-				(UINT)H,
-				ROW_BYTES,
-				ROW_BYTES * (UINT)H,
-				J->TEMP
-			)) &&
+			SUCCEEDED(
+				IWICBitmapFrameEncode_WritePixels(
+					FRAME,
+					(UINT)H,
+					ROW_BYTES,
+					ROW_BYTES * (UINT)H,
+					J->TEMP
+				)
+			) &&
 			SUCCEEDED(IWICBitmapFrameEncode_Commit(FRAME)) &&
-			SUCCEEDED(IWICBitmapEncoder_Commit(ENCODER)))
+			SUCCEEDED(IWICBitmapEncoder_Commit(ENCODER))
+		)
 		{
 			ZERO.QuadPart = 0;
-			if (SUCCEEDED(IStream_Seek(STREAM, ZERO, STREAM_SEEK_CUR, &END)) &&
-				SUCCEEDED(GetHGlobalFromStream(STREAM, &MEMORY)))
+
+			if (
+				SUCCEEDED(IStream_Seek(STREAM, ZERO, STREAM_SEEK_CUR, &END)) &&
+				SUCCEEDED(GetHGlobalFromStream(STREAM, &MEMORY))
+			)
 			{
 				DATA = GlobalLock(MEMORY);
+
 				if (DATA)
 				{
 					TEXT_ADDN(OUTPUT, (const char *)DATA, (size_t)END.QuadPart);
@@ -537,18 +582,16 @@ int
 			}
 		}
 	}
+
 	if (BAG)
-	{
 		IPropertyBag2_Release(BAG);
-	}
+
 	if (FRAME)
-	{
 		IWICBitmapFrameEncode_Release(FRAME);
-	}
+
 	if (ENCODER)
-	{
 		IWICBitmapEncoder_Release(ENCODER);
-	}
+
 	IStream_Release(STREAM);
 	return (OK);
 }
@@ -575,37 +618,42 @@ int
 	int						OK;
 
 	F = (IWICImagingFactory *)J->FACTORY;
+
 	if (!F || !SIZE)
-	{
 		return (0);
-	}
+
 	OK = 0;
 	STREAM = NULL;
 	DECODER = NULL;
 	FRAME = NULL;
 	CONVERTED = NULL;
-	if (SUCCEEDED(IWICImagingFactory_CreateStream(F, &STREAM)) &&
-		SUCCEEDED(IWICStream_InitializeFromMemory(
-			STREAM,
-			(BYTE *)BYTES,
-			(DWORD)SIZE
-		)) &&
-		SUCCEEDED(IWICImagingFactory_CreateDecoderFromStream(
-			F,
-			(IStream *)STREAM,
-			NULL,
-			WICDecodeMetadataCacheOnDemand,
-			&DECODER
-		)) &&
+
+	if (
+		SUCCEEDED(IWICImagingFactory_CreateStream(F, &STREAM)) &&
+		SUCCEEDED(
+			IWICStream_InitializeFromMemory(STREAM, (BYTE *)BYTES, (DWORD)SIZE)
+		) &&
+		SUCCEEDED(
+			IWICImagingFactory_CreateDecoderFromStream(
+				F,
+				(IStream *)STREAM,
+				NULL,
+				WICDecodeMetadataCacheOnDemand,
+				&DECODER
+			)
+		) &&
 		SUCCEEDED(IWICBitmapDecoder_GetFrame(DECODER, 0, &FRAME)) &&
 		SUCCEEDED(IWICBitmapFrameDecode_GetSize(FRAME, &FW, &FH)) &&
-		FW == (UINT)W && FH == (UINT)H &&
-		SUCCEEDED(WICConvertBitmapSource(
-			&GUID_WICPixelFormat32bppBGR,
-			(IWICBitmapSource *)FRAME,
-			&CONVERTED
-		)))
-	{
+		FW == (UINT)W &&
+		FH == (UINT)H &&
+		SUCCEEDED(
+			WICConvertBitmapSource(
+				&GUID_WICPixelFormat32bppBGR,
+				(IWICBitmapSource *)FRAME,
+				&CONVERTED
+			)
+		)
+	)
 		OK = SUCCEEDED(IWICBitmapSource_CopyPixels(
 			CONVERTED,
 			NULL,
@@ -613,23 +661,19 @@ int
 			(UINT)((size_t)(H - 1) * (size_t)STRIDE * 4 + (size_t)W * 4),
 			(BYTE *)TARGET
 		));
-	}
+
 	if (CONVERTED)
-	{
 		IWICBitmapSource_Release(CONVERTED);
-	}
+
 	if (FRAME)
-	{
 		IWICBitmapFrameDecode_Release(FRAME);
-	}
+
 	if (DECODER)
-	{
 		IWICBitmapDecoder_Release(DECODER);
-	}
+
 	if (STREAM)
-	{
 		IWICStream_Release(STREAM);
-	}
+
 	return (OK);
 }
 /*   /\   #==========================================================#   /\   */

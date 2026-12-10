@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/11/24 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/09 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -35,10 +35,12 @@
  * #define INWAY_RELAY
  * #define INWAY_SAS_EVENT
  * #define INWAY_TILE
- * #define MSG_CLIP_ABORT
- * #define MSG_CLIP_TEXT
+ * #define INWAY_WHO
+ * #define IS_CLIP_MSG(T)
  * #define MSG_FRAME
  * #define MSG_INPUT
+ * #define MSG_NAME
+ * #define REPLY_BANNED
  * #define REPLY_BUSY
  * #define REPLY_DECLINED
  * #define REPLY_NEED_CODE
@@ -50,6 +52,7 @@
  * #define TILE_JPEG
  * #define WIN32_LEAN_AND_MEAN
  * struct S_INPUT_MSG;
+ * struct S_MSG_HDR;
  * struct S_TILE_HDR;
  */
 #include <winsock2.h>
@@ -61,6 +64,7 @@
  * #define INADDR_LOOPBACK
  * #define INVALID_SOCKET
  * #define IPPROTO_TCP
+ * #define MSG_PEEK
  * #define SD_BOTH
  * #define SD_SEND
  * #define SO_RCVTIMEO
@@ -72,6 +76,7 @@
  * typedef	SOCKET;
  * struct sockaddr;
  * struct sockaddr_in;
+ * struct timeval;
  * typedef	u_short;
  * SOCKET	accept(SOCKET, struct sockaddr *, int *);
  * int		bind(SOCKET, const struct sockaddr *, int);
@@ -229,6 +234,7 @@
  * int		GetSystemMetrics(int);
  * HDESK	GetThreadDesktop(DWORD);
  * DWORD	GetTickCount(void);
+ * ULONGLONG	GetTickCount64(void);
  * BOOL		GetUserObjectInformationA(HANDLE, int, PVOID, DWORD, LPDWORD);
  * void		LeaveCriticalSection(LPCRITICAL_SECTION);
  * HANDLE	OpenEventW(DWORD, BOOL, LPCWSTR);
@@ -241,6 +247,10 @@
  * BOOL		SetCursorPos(int, int);
  * BOOL		SetEvent(HANDLE);
  * BOOL		SetThreadDesktop(HDESK);
+ * void		AcquireSRWLockExclusive(PSRWLOCK);
+ * void		AcquireSRWLockShared(PSRWLOCK);
+ * void		ReleaseSRWLockExclusive(PSRWLOCK);
+ * void		ReleaseSRWLockShared(PSRWLOCK);
  * void		Sleep(DWORD);
  * DWORD	WaitForMultipleObjects(DWORD, const HANDLE *, BOOL, DWORD);
  * DWORD	WaitForSingleObject(HANDLE, DWORD);
@@ -401,7 +411,6 @@ int						G_BACKGROUND = 0;
 int						G_CODE = 0;
 SOCKET					G_LISTEN = INVALID_SOCKET;
 static volatile LONG	G__BUSY__ = 0; /* A REQUEST OR SESSION IS OPEN */
-static int				G__WRONG_IN_A_ROW__ = 0; /* GUARDED BY G__BUSY__ */
 static volatile LONG	G__UPDATING_SINCE__ = 0; /* TICK, 0 = NOT UPDATING */
 /* **************************** [^] GLOBALS [^] ***************************** */
 
@@ -423,10 +432,10 @@ static int
 	DWORD	N;
 
 	INPUT = OpenInputDesktop(0, FALSE, GENERIC_ALL);
+
 	if (!INPUT)
-	{
 		return (0);
-	}
+
 	memset(A, 0, sizeof(A));
 	memset(B, 0, sizeof(B));
 	GetUserObjectInformationA(INPUT, UOI_NAME, A, sizeof(A), &N);
@@ -437,15 +446,16 @@ static int
 		sizeof(B),
 		&N
 	);
+
 	if (strcmp(A, B) == 0 || !SetThreadDesktop(INPUT))
 	{
 		CloseDesktop(INPUT);
 		return (0);
 	}
+
 	if (*OWNED)
-	{
 		CloseDesktop(*OWNED);
-	}
+
 	*OWNED = INPUT;
 	return (1);
 }
@@ -475,45 +485,67 @@ static void
 	INPUT	ACTION;
 
 	memset(&ACTION, 0, sizeof(ACTION));
+
 	switch (M->TYPE)
 	{
 		case (IN_MOVE):
+		{
 			SetCursorPos(M->A, M->B); /* EXACT PIXEL POSITION */
-			return ;
+		}
+		return ;
 		case (IN_BUTTON):
+		{
 			if (M->A < 0 || M->A > 2)
-			{
 				return ;
-			}
+
 			ACTION.type = INPUT_MOUSE;
-			ACTION.mi.dwFlags = M->B ? DOWN[M->A] : UP[M->A];
-			break ;
+
+			if (M->B)
+				ACTION.mi.dwFlags = DOWN[M->A];
+			else
+				ACTION.mi.dwFlags = UP[M->A];
+		}
+		break ;
 		case (IN_WHEEL):
+		{
 			ACTION.type = INPUT_MOUSE;
 			ACTION.mi.mouseData = (DWORD)M->A;
 			ACTION.mi.dwFlags = MOUSEEVENTF_WHEEL;
-			break ;
+		}
+		break ;
 		case (IN_KEY):
+		{
 			ACTION.type = INPUT_KEYBOARD;
 			ACTION.ki.wVk = (WORD)M->A;
-			ACTION.ki.dwFlags = (M->B ? 0 : KEYEVENTF_KEYUP) |
-				(M->C ? KEYEVENTF_EXTENDEDKEY : 0);
-			break ;
+			ACTION.ki.dwFlags = 0;
+
+			if (!M->B)
+				ACTION.ki.dwFlags |= KEYEVENTF_KEYUP;
+
+			if (M->C)
+				ACTION.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+		}
+		break ;
 		case (IN_SAS):
+		{
 			/* ONLY THE WINDOWS SERVICE MAY PRESS CTRL + ALT + DEL */
 			if (G_WORKER)
 			{
 				EVENT = OpenEventW(EVENT_MODIFY_STATE, FALSE, INWAY_SAS_EVENT);
+
 				if (EVENT)
 				{
 					SetEvent(EVENT);
 					CloseHandle(EVENT);
 				}
 			}
-			return ;
+		}
+		return ;
 		default:
-			return ;
+		{}
+		return ;
 	}
+
 	SendInput(1, &ACTION, sizeof(ACTION));
 }
 
@@ -533,14 +565,18 @@ static DWORD WINAPI
 	DESK = NULL;
 	BUFFER = NULL;
 	CAP = 0;
-	while (G_RUNNING && RECV_MSG(
-		SESSION->LINK->S,
-		&TYPE,
-		&BUFFER,
-		&SIZE,
-		&CAP,
-		CLIP_MAX_TEXT + CLIP_CHUNK + 64
-	))
+
+	while (
+		G_RUNNING &&
+		RECV_MSG(
+			SESSION->LINK->S,
+			&TYPE,
+			&BUFFER,
+			&SIZE,
+			&CAP,
+			CLIP_MAX_TEXT + CLIP_CHUNK + 64
+		)
+	)
 	{
 		if (TYPE == MSG_INPUT && SIZE >= sizeof(M))
 		{
@@ -548,11 +584,10 @@ static DWORD WINAPI
 			FOLLOW_DESKTOP(&DESK);
 			PLAY_INPUT(&M);
 		}
-		else if (TYPE >= MSG_CLIP_TEXT && TYPE <= MSG_CLIP_ABORT)
-		{
+		else if (IS_CLIP_MSG(TYPE))
 			CLIP_RECEIVE(SESSION->CLIP, TYPE, BUFFER, SIZE);
-		}
 	}
+
 	free(BUFFER);
 	InterlockedExchange(&G_RUNNING, 0);
 	return (0);
@@ -591,7 +626,12 @@ static void
 	C->SCREEN = GetDC(NULL);
 	C->MEMORY = CreateCompatibleDC(C->SCREEN);
 	C->DIB = CreateDIBSection(C->SCREEN, &BI, DIB_RGB_COLORS, &BITS, NULL, 0);
-	C->OLD = C->DIB ? SelectObject(C->MEMORY, C->DIB) : NULL;
+
+	if (C->DIB)
+		C->OLD = SelectObject(C->MEMORY, C->DIB);
+	else
+		C->OLD = NULL;
+
 	C->PIXELS = (uint32_t *)BITS;
 }
 
@@ -599,21 +639,17 @@ static void
 	CAPTURE_CLOSE(struct S_CAPTURE *C)
 {
 	if (C->MEMORY && C->OLD)
-	{
 		SelectObject(C->MEMORY, C->OLD);
-	}
+
 	if (C->DIB)
-	{
 		DeleteObject(C->DIB);
-	}
+
 	if (C->MEMORY)
-	{
 		DeleteDC(C->MEMORY);
-	}
+
 	if (C->SCREEN)
-	{
 		ReleaseDC(NULL, C->SCREEN);
-	}
+
 	memset(C, 0, sizeof(*C));
 }
 
@@ -628,18 +664,17 @@ static void
 	memset(&CI, 0, sizeof(CI));
 	CI.cbSize = sizeof(CI);
 	CURSOR = NULL;
+
 	if (GetCursorInfo(&CI))
 	{
 		AT = CI.ptScreenPos;
+
 		if ((CI.flags & CURSOR_SHOWING) && CI.hCursor)
-		{
 			CURSOR = CI.hCursor;
-		}
 	}
 	else if (!GetCursorPos(&AT))
-	{
 		return ;
-	}
+
 	/*
 	# WINDOWS HIDES THE POINTER WHEN IT THINKS NO MOUSE IS PLUGGED IN, OR AFTER
 	# A TOUCH. THE OTHER PC STILL HAS TO SEE WHERE IT IS: THEN DRAW AN ARROW.
@@ -647,11 +682,11 @@ static void
 	if (!CURSOR || !GetIconInfo(CURSOR, &II))
 	{
 		CURSOR = LoadCursor(NULL, IDC_ARROW);
+
 		if (!GetIconInfo(CURSOR, &II))
-		{
 			return ;
-		}
 	}
+
 	DrawIconEx(
 		MEMORY,
 		AT.x - (int)II.xHotspot,
@@ -663,14 +698,12 @@ static void
 		NULL,
 		DI_NORMAL
 	);
+
 	if (II.hbmMask)
-	{
 		DeleteObject(II.hbmMask);
-	}
+
 	if (II.hbmColor)
-	{
 		DeleteObject(II.hbmColor);
-	}
 }
 
 /* ONE LOSSLESS 64 X 64 TILE INTO THE FRAME */
@@ -739,17 +772,19 @@ static int
 	struct S_TILE_HDR	TH;
 
 	SCRATCH->LEN = 0;
-	if (!JPEG_ENCODE(
-		JPEG,
-		PIXELS + (size_t)Y * (size_t)SCREEN_W + X,
-		SCREEN_W,
-		W,
-		H,
-		SCRATCH
-	))
-	{
+
+	if (
+		!JPEG_ENCODE(
+			JPEG,
+			PIXELS + (size_t)Y * (size_t)SCREEN_W + X,
+			SCREEN_W,
+			W,
+			H,
+			SCRATCH
+		)
+	)
 		return (0);
-	}
+
 	TH.X = (uint16_t)X;
 	TH.Y = (uint16_t)Y;
 	TH.W = (uint16_t)W;
@@ -769,17 +804,18 @@ static int
 
 	*FROM = -1;
 	*TO = -1;
+
 	for (X = 0; X < G->COLS; ++X)
 	{
 		if (G->CHANGED[ROW * G->COLS + X])
 		{
 			if (*FROM < 0)
-			{
 				*FROM = X;
-			}
+
 			*TO = X;
 		}
 	}
+
 	return (*FROM >= 0);
 }
 
@@ -811,35 +847,49 @@ static uint32_t
 	int			TY;
 
 	TILES = 0;
+
 	for (ROW = 0; ROW < G->ROWS; ROW = END)
 	{
 		END = ROW + 1;
+
 		if (!ROW_SPAN(G, ROW, &FROM, &TO))
-		{
 			continue ;
-		}
-		while (END < G->ROWS && ROW_SPAN(G, END, &F2, &T2) &&
-			F2 == FROM && T2 == TO)
-		{
+
+		while (
+			END < G->ROWS &&
+			ROW_SPAN(G, END, &F2, &T2) &&
+			F2 == FROM &&
+			T2 == TO
+		)
 			++END;
-		}
+
 		X = FROM * INWAY_TILE;
 		Y = ROW * INWAY_TILE;
 		W = (TO + 1) * INWAY_TILE;
-		W = (W > SCREEN_W ? SCREEN_W : W) - X;
-		H = (END * INWAY_TILE > SCREEN_H ? SCREEN_H : END * INWAY_TILE) - Y;
+		H = END * INWAY_TILE;
+
+		if (W > SCREEN_W)
+			W = SCREEN_W;
+
+		if (H > SCREEN_H)
+			H = SCREEN_H;
+
+		W -= X;
+		H -= Y;
+
 		if (ADD_JPEG(FRAME, JPEG, SCRATCH, PIXELS, SCREEN_W, X, Y, W, H))
 		{
 			++TILES;
+
 			for (TY = ROW; TY < END; ++TY)
 			{
 				for (TX = FROM; TX <= TO; ++TX)
-				{
 					G->LOSSY[TY * G->COLS + TX] = 1;
-				}
 			}
+
 			continue ;
 		}
+
 		for (TY = ROW; TY < END; ++TY) /* NO JPEG: SEND THEM LOSSLESS */
 		{
 			for (TX = FROM; TX <= TO; ++TX)
@@ -861,6 +911,7 @@ static uint32_t
 			}
 		}
 	}
+
 	return (TILES);
 }
 
@@ -881,6 +932,7 @@ static uint32_t
 
 	TILES = 0;
 	BUDGET = (G->COLS * G->ROWS) / 4 + 16;
+
 	for (T = 0; T < G->COLS * G->ROWS; ++T)
 	{
 		if (G->CHANGED[T] || (G->LOSSY[T] && G->QUIET[T] >= 6 && BUDGET-- > 0))
@@ -898,6 +950,7 @@ static uint32_t
 			++TILES;
 		}
 	}
+
 	return (TILES);
 }
 
@@ -923,33 +976,45 @@ static int
 	int		CHANGED;
 
 	COUNT = 0;
+
 	for (TY = 0; TY < G->ROWS; ++TY)
 	{
 		for (TX = 0; TX < G->COLS; ++TX)
 		{
 			T = TY * G->COLS + TX;
-			TW = (SCREEN_W - TX * INWAY_TILE < INWAY_TILE) ?
-				SCREEN_W - TX * INWAY_TILE : INWAY_TILE;
-			TH = (SCREEN_H - TY * INWAY_TILE < INWAY_TILE) ?
-				SCREEN_H - TY * INWAY_TILE : INWAY_TILE;
+
+			if (SCREEN_W - TX * INWAY_TILE < INWAY_TILE)
+				TW = SCREEN_W - TX * INWAY_TILE;
+			else
+				TW = INWAY_TILE;
+
+			if (SCREEN_H - TY * INWAY_TILE < INWAY_TILE)
+				TH = SCREEN_H - TY * INWAY_TILE;
+			else
+				TH = INWAY_TILE;
+
 			CHANGED = ALL;
+
 			for (Y = 0; Y < TH && !CHANGED; ++Y)
 			{
 				OFF = (size_t)(TY * INWAY_TILE + Y) * (size_t)SCREEN_W +
 					(size_t)(TX * INWAY_TILE);
 				CHANGED = !!memcmp(PIXELS + OFF, PREV + OFF, (size_t)TW * 4);
 			}
+
 			G->CHANGED[T] = (uint8_t)CHANGED;
+
 			if (!CHANGED)
 			{
 				if (G->QUIET[T] < 255)
-				{
 					++G->QUIET[T];
-				}
+
 				continue ;
 			}
+
 			G->QUIET[T] = 0;
 			++COUNT;
+
 			for (Y = 0; Y < TH; ++Y)
 			{
 				OFF = (size_t)(TY * INWAY_TILE + Y) * (size_t)SCREEN_W +
@@ -958,6 +1023,7 @@ static int
 			}
 		}
 	}
+
 	return (COUNT);
 }
 
@@ -993,10 +1059,10 @@ static void
 	HELLO[0] = INWAY_MAGIC;
 	HELLO[1] = W;
 	HELLO[2] = H;
+
 	if (!SEND_ALL(S, HELLO, sizeof(HELLO)))
-	{
 		return ;
-	}
+
 	NO_DELAY = TRUE;
 	setsockopt(
 		S,
@@ -1021,6 +1087,7 @@ static void
 	GRID.QUIET = (uint8_t *)calloc((size_t)(GRID.COLS * GRID.ROWS), 1);
 	PREV = (uint32_t *)calloc((size_t)W * (size_t)H, sizeof(uint32_t));
 	PACKED = (uint8_t *)malloc(INWAY_TILE * INWAY_TILE * 4 + 16);
+
 	if (!PREV || !PACKED || !GRID.CHANGED || !GRID.LOSSY || !GRID.QUIET)
 	{
 		free(PREV);
@@ -1030,6 +1097,7 @@ static void
 		free(GRID.QUIET);
 		return ;
 	}
+
 	LINK_INIT(&LINK, S);
 	SESSION.LINK = &LINK;
 	SESSION.CLIP = CLIP_START(&LINK, WHO);
@@ -1041,27 +1109,31 @@ static void
 	FIRST = 1;
 	InterlockedExchange(&G_RUNNING, 1);
 	INPUT = CreateThread(NULL, 0, INPUT_THREAD, &SESSION, 0, NULL);
+
 	while (G_RUNNING)
 	{
 		T0 = GetTickCount();
+
 		if (FOLLOW_DESKTOP(&DESK))
 		{
 			CAPTURE_CLOSE(&CAP);
 			CAPTURE_OPEN(&CAP, W, H);
 		}
+
 		if (!CAP.PIXELS)
 		{
 			Sleep(INWAY_IDLE_MS);
 			continue ;
 		}
+
 		BitBlt(CAP.MEMORY, 0, 0, W, H, CAP.SCREEN, 0, 0, SRCCOPY);
 		DRAW_CURSOR(CAP.MEMORY);
 		GdiFlush();
 		COUNT = FIND_CHANGES(&GRID, CAP.PIXELS, PREV, W, H, FIRST);
 		FRAME.LEN = 0;
 		TEXT_ADDN(&FRAME, "\0\0\0\0", 4); /* TILE COUNT, FILLED IN BELOW */
+
 		if (HAVE_JPEG && COUNT * 100 >= GRID.COLS * GRID.ROWS * 8)
-		{
 			TILES = SEND_MOVING(
 				&FRAME,
 				&JPEG,
@@ -1072,47 +1144,54 @@ static void
 				W,
 				H
 			);
-		}
 		else
-		{
 			TILES = SEND_STILL(&FRAME, &GRID, CAP.PIXELS, PACKED, W, H);
-		}
+
 		if (TILES && FRAME.DATA)
 		{
 			memcpy(FRAME.DATA, &TILES, 4);
-			if (!LINK_SEND(
-				&LINK,
-				MSG_FRAME,
-				FRAME.DATA,
-				(uint32_t)FRAME.LEN,
-				NULL,
-				0
-			))
-			{
+
+			if (
+				!LINK_SEND(
+					&LINK,
+					MSG_FRAME,
+					FRAME.DATA,
+					(uint32_t)FRAME.LEN,
+					NULL,
+					0
+				)
+			)
 				break ;
-			}
 		}
+
 		FIRST = 0;
+
 		/* UP TO 60 FRAMES A SECOND WHILE THINGS MOVE, FEWER WHEN STILL */
-		WAIT = TILES ? INWAY_FRAME_MS : INWAY_IDLE_MS;
+		if (TILES)
+			WAIT = INWAY_FRAME_MS;
+		else
+			WAIT = INWAY_IDLE_MS;
+
 		DT = GetTickCount() - T0;
+
 		if (DT < WAIT)
-		{
 			Sleep(WAIT - DT);
-		}
 	}
+
 	InterlockedExchange(&G_RUNNING, 0);
 	shutdown(S, SD_BOTH);
+
 	if (INPUT)
 	{
 		WaitForSingleObject(INPUT, 3000);
 		CloseHandle(INPUT);
 	}
+
 	CLIP_STOP(SESSION.CLIP);
+
 	if (HAVE_JPEG)
-	{
 		JPEG_CLOSE(&JPEG);
-	}
+
 	CAPTURE_CLOSE(&CAP);
 	LINK_FREE(&LINK);
 	TEXT_FREE(&FRAME);
@@ -1149,7 +1228,7 @@ struct	S_HANDOVER
 {
 	uint32_t	PORT; /* WHERE THE ADMIN COPY CONNECTS, ON 127.0.0.1 */
 	uint8_t		SECRET[SECRET_BYTES]; /* IT SENDS THIS FIRST */
-	char		WHO[24];
+	char		WHO[INWAY_WHO];
 };
 
 struct	S_RUNAS
@@ -1171,9 +1250,8 @@ static void
 	if (InterlockedDecrement(&R->REFS) == 0)
 	{
 		if (R->PROCESS)
-		{
 			CloseHandle(R->PROCESS);
-		}
+
 		free(R);
 	}
 }
@@ -1197,7 +1275,12 @@ static DWORD WINAPI
 	SEI.lpFile = EXE;
 	SEI.lpParameters = R->PARAMETERS;
 	SEI.nShow = SW_HIDE;
-	RESULT = ShellExecuteExW(&SEI) ? 1 : 0;
+
+	if (ShellExecuteExW(&SEI))
+		RESULT = 1;
+	else
+		RESULT = 0;
+
 	R->PROCESS = SEI.hProcess;
 	RUNAS_RELEASE(R);
 	return (RESULT); /* 0 = NO, OR IT COULD NOT START */
@@ -1213,23 +1296,22 @@ static int
 
 	memset(&OV, 0, sizeof(OV));
 	OV.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+
 	if (!OV.hEvent)
-	{
 		return (0);
-	}
+
 	if (WRITE)
-	{
 		OK = WriteFile(PIPE, BUFFER, SIZE, NULL, &OV);
-	}
 	else
-	{
 		OK = ReadFile(PIPE, BUFFER, SIZE, NULL, &OV);
-	}
-	if (!OK && GetLastError() == ERROR_IO_PENDING &&
-		WaitForSingleObject(OV.hEvent, MS) != WAIT_OBJECT_0)
-	{
+
+	if (
+		!OK &&
+		GetLastError() == ERROR_IO_PENDING &&
+		WaitForSingleObject(OV.hEvent, MS) != WAIT_OBJECT_0
+	)
 		CancelIo(PIPE);
-	}
+
 	DONE = 0;
 	OK = GetOverlappedResult(PIPE, &OV, &DONE, TRUE);
 	CloseHandle(OV.hEvent);
@@ -1245,21 +1327,25 @@ static SOCKET
 	int					SIZE;
 
 	LS = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+
 	if (LS == INVALID_SOCKET)
-	{
 		return (INVALID_SOCKET);
-	}
+
 	memset(&A, 0, sizeof(A));
 	A.sin_family = AF_INET;
 	A.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 	SIZE = sizeof(A);
-	if (bind(LS, (struct sockaddr *)&A, sizeof(A)) != 0 ||
+
+	if (
+		bind(LS, (struct sockaddr *)&A, sizeof(A)) != 0 ||
 		listen(LS, 1) != 0 ||
-		getsockname(LS, (struct sockaddr *)&A, &SIZE) != 0)
+		getsockname(LS, (struct sockaddr *)&A, &SIZE) != 0
+	)
 	{
 		closesocket(LS);
 		return (INVALID_SOCKET);
 	}
+
 	*PORT = ntohs(A.sin_port);
 	return (LS);
 }
@@ -1278,22 +1364,24 @@ static SOCKET
 	FD_SET(LS, &READY);
 	TV.tv_sec = 10;
 	TV.tv_usec = 0;
+
 	if (select(0, &READY, NULL, NULL, &TV) != 1)
-	{
 		return (INVALID_SOCKET);
-	}
+
 	L = accept(LS, NULL, NULL);
+
 	if (L == INVALID_SOCKET)
-	{
 		return (INVALID_SOCKET);
-	}
+
 	TIMEOUT = 5000;
 	setsockopt(L, SOL_SOCKET, SO_RCVTIMEO, (char *)&TIMEOUT, sizeof(TIMEOUT));
+
 	if (!RECV_ALL(L, GOT, SECRET_BYTES) || memcmp(GOT, SECRET, SECRET_BYTES))
 	{
 		closesocket(L);
 		return (INVALID_SOCKET);
 	}
+
 	TIMEOUT = 0;
 	setsockopt(L, SOL_SOCKET, SO_RCVTIMEO, (char *)&TIMEOUT, sizeof(TIMEOUT));
 	return (L);
@@ -1324,16 +1412,22 @@ static HANDLE
 	*LOCAL = INVALID_SOCKET;
 	memset(&H, 0, sizeof(H));
 	snprintf(H.WHO, sizeof(H.WHO), "%s", WHO);
-	if (BCryptGenRandom(NULL, H.SECRET, SECRET_BYTES,
-		BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
-	{
+
+	if (
+		BCryptGenRandom(
+			NULL,
+			H.SECRET,
+			SECRET_BYTES,
+			BCRYPT_USE_SYSTEM_PREFERRED_RNG
+		) != 0
+	)
 		return (NULL);
-	}
+
 	LS = LOCAL_LISTENER(&H.PORT);
+
 	if (LS == INVALID_SOCKET)
-	{
 		return (NULL);
-	}
+
 	swprintf(
 		NAME,
 		48,
@@ -1357,61 +1451,72 @@ static HANDLE
 	memset(&OV, 0, sizeof(OV));
 	OV.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
 	THREAD = NULL;
+
 	if (PIPE != INVALID_HANDLE_VALUE && R && OV.hEvent)
 	{
 		R->REFS = 2;
 		swprintf(R->PARAMETERS, 96, L"-serve %ls", NAME);
 		THREAD = CreateThread(NULL, 0, RUNAS_THREAD, R, 0, NULL);
 	}
+
 	if (!THREAD)
 	{
 		free(R);
+
 		if (OV.hEvent)
-		{
 			CloseHandle(OV.hEvent);
-		}
+
 		if (PIPE != INVALID_HANDLE_VALUE)
-		{
 			CloseHandle(PIPE);
-		}
+
 		closesocket(LS);
 		return (NULL);
 	}
+
 	if (!ConnectNamedPipe(PIPE, &OV) && GetLastError() == ERROR_PIPE_CONNECTED)
-	{
 		SetEvent(OV.hEvent);
-	}
+
 	WAIT[0] = OV.hEvent;
 	WAIT[1] = THREAD;
 	HOW = WaitForMultipleObjects(2, WAIT, FALSE, INWAY_ADMIN_SECONDS * 1000);
 	STARTED = 0;
-	if (HOW == WAIT_OBJECT_0 + 1 && GetExitCodeThread(THREAD, &STARTED) &&
-		STARTED)
+
+	if (
+		HOW == WAIT_OBJECT_0 + 1 &&
+		GetExitCodeThread(THREAD, &STARTED) &&
+		STARTED
+	)
 	{
 		/* YES WAS CLICKED: GIVE THE ADMIN COPY A MOMENT TO CONNECT */
 		HOW = WaitForSingleObject(OV.hEvent, 15000);
 	}
+
 	CHILD = NULL;
+
 	if (HOW == WAIT_OBJECT_0)
 	{
 		REPLY[0] = 0;
-		if (PIPE_IO(PIPE, &H, sizeof(H), 1, 5000) &&
+
+		if (
+			PIPE_IO(PIPE, &H, sizeof(H), 1, 5000) &&
 			(*LOCAL = ACCEPT_ADMIN(LS, H.SECRET)) != INVALID_SOCKET &&
-			PIPE_IO(PIPE, REPLY, sizeof(REPLY), 0, 10000) && REPLY[0] == 1)
-		{
+			PIPE_IO(PIPE, REPLY, sizeof(REPLY), 0, 10000) &&
+			REPLY[0] == 1
+		)
 			CHILD = OpenProcess(SYNCHRONIZE, FALSE, REPLY[1]);
-		}
 	}
 	else
 	{
 		CancelIo(PIPE); /* NOBODY CAME: STOP WAITING FOR A CONNECTION */
 		GetOverlappedResult(PIPE, &OV, &DONE, TRUE);
 	}
+
 	if (!CHILD && *LOCAL != INVALID_SOCKET)
 	{
 		closesocket(*LOCAL);
 		*LOCAL = INVALID_SOCKET;
 	}
+
 	closesocket(LS);
 	CloseHandle(PIPE);
 	CloseHandle(OV.hEvent);
@@ -1429,13 +1534,13 @@ static DWORD WINAPI
 
 	P = (struct S_PUMP *)PARAMETER;
 	BUFFER = (char *)malloc(1 << 16);
+
 	while (BUFFER && (GOT = recv(P->FROM, BUFFER, 1 << 16, 0)) > 0)
 	{
 		if (!SEND_ALL(P->TO, BUFFER, GOT))
-		{
 			break ;
-		}
 	}
+
 	free(BUFFER);
 	shutdown(P->FROM, SD_BOTH); /* ONE SIDE ENDED: END BOTH */
 	shutdown(P->TO, SD_BOTH);
@@ -1469,6 +1574,7 @@ static void
 	DOWN.TO = S;
 	T = CreateThread(NULL, 0, PUMP_THREAD, &UP, 0, NULL);
 	PUMP_THREAD(&DOWN);
+
 	if (T)
 	{
 		WaitForSingleObject(T, INFINITE);
@@ -1493,17 +1599,23 @@ int
 	for (I = 0; PIPE_NAME[I]; ++I)
 	{
 		CH = PIPE_NAME[I];
-		if (!((CH >= '0' && CH <= '9') || (CH >= 'A' && CH <= 'Z') ||
-			CH == '-') || I >= 40)
-		{
+
+		if (
+			!(
+				(CH >= '0' && CH <= '9') ||
+				(CH >= 'A' && CH <= 'Z') ||
+				CH == '-'
+			) ||
+			I >= 40
+		)
 			return (1);
-		}
 	}
+
 	swprintf(PATH, 64, L"\\\\.\\pipe\\%hs", PIPE_NAME);
+
 	if (!I || !WaitNamedPipeW(PATH, 5000))
-	{
 		return (1);
-	}
+
 	PIPE = CreateFileW(
 		PATH,
 		GENERIC_READ | GENERIC_WRITE,
@@ -1513,35 +1625,46 @@ int
 		0,
 		NULL
 	);
+
 	if (PIPE == INVALID_HANDLE_VALUE)
-	{
 		return (1);
-	}
+
 	L = INVALID_SOCKET;
-	if (ReadFile(PIPE, &H, sizeof(H), &DONE, NULL) && DONE == sizeof(H) &&
-		H.PORT > 0 && H.PORT < 65536)
+
+	if (
+		ReadFile(PIPE, &H, sizeof(H), &DONE, NULL) &&
+		DONE == sizeof(H) &&
+		H.PORT > 0 &&
+		H.PORT < 65536
+	)
 	{
 		L = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
 		memset(&A, 0, sizeof(A));
 		A.sin_family = AF_INET;
 		A.sin_port = htons((u_short)H.PORT);
 		A.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-		if (L != INVALID_SOCKET &&
-			(connect(L, (struct sockaddr *)&A, sizeof(A)) != 0 ||
-			!SEND_ALL(L, H.SECRET, SECRET_BYTES)))
+
+		if (
+			L != INVALID_SOCKET &&
+			(
+				connect(L, (struct sockaddr *)&A, sizeof(A)) != 0 ||
+				!SEND_ALL(L, H.SECRET, SECRET_BYTES)
+			)
+		)
 		{
 			closesocket(L);
 			L = INVALID_SOCKET;
 		}
 	}
+
 	REPLY[0] = (L != INVALID_SOCKET);
 	REPLY[1] = GetCurrentProcessId();
 	WriteFile(PIPE, REPLY, sizeof(REPLY), &DONE, NULL);
 	CloseHandle(PIPE);
+
 	if (L == INVALID_SOCKET)
-	{
 		return (1);
-	}
+
 	H.WHO[sizeof(H.WHO) - 1] = '\0';
 	SERVE(L, H.WHO);
 	closesocket(L);
@@ -1589,11 +1712,13 @@ static DWORD WINAPI
 
 	N = (struct S_NOTICE *)PARAMETER;
 	WaitForSingleObject(N->PROCESS, INFINITE);
+
 	if (!N->ENDED && GetExitCodeProcess(N->PROCESS, &CODE) && CODE == 1)
 	{
 		InterlockedExchange(&G_RUNNING, 0);
 		shutdown(N->S, SD_BOTH);
 	}
+
 	return (0);
 }
 
@@ -1619,20 +1744,19 @@ static int
 	HANDLE	T;
 
 	SINCE = (DWORD)G__UPDATING_SINCE__;
+
 	if (SINCE && GetTickCount() - SINCE < 120000)
-	{
 		return (1);
-	}
+
 	if (!UPDATE_DUE())
-	{
 		return (0);
-	}
+
 	InterlockedExchange(&G__UPDATING_SINCE__, (LONG)(GetTickCount() | 1));
 	T = CreateThread(NULL, 0, SERVER_UPDATE_THREAD, NULL, 0, NULL);
+
 	if (T)
-	{
 		CloseHandle(T);
-	}
+
 	return (1);
 }
 
@@ -1664,6 +1788,283 @@ static void
 }
 
 /* .,,,,. #==========================================================# .,,,,. */
+/*  \\//  |                       WRONG CODES                        |  \\//  */
+/*   \/   #==========================================================#   \/   */
+/*
+# EVERY 5TH WRONG CODE IN A ROW FROM ONE ADDRESS BANS THAT ADDRESS: 10
+# SECONDS, 30 SECONDS, 5 MINUTES, 10 MINUTES, 20 MINUTES, THEN TWICE AS LONG
+# EVERY TIME (40 MINUTES, 80 MINUTES ...), AT MOST A DAY. EVERY WRONG CODE
+# ALSO COSTS 2 SECONDS, AND AN ADDRESS TRIES ONE CODE AT A TIME: MANY
+# CONNECTIONS AT ONCE DO NOT GUESS ANY FASTER. WHILE BANNED, EVERY TRY FROM
+# THERE (ALSO "PLEASE ASK THEM") IS ONLY TOLD HOW LONG IT STILL TAKES. THE
+# RIGHT CODE FORGETS THE ADDRESS, AND SO DOES A DAY WITHOUT A WRONG CODE.
+*/
+#define BAN_SLOTS 64 /* ADDRESSES IT REMEMBERS AT ONCE */
+#define BAN_EVERY 5 /* WRONG CODES IN A ROW FOR EVERY BAN */
+#define BAN_FORGET_MS (24ULL * 60 * 60 * 1000)
+#define BAN_MAX_SECONDS (24 * 60 * 60)
+#define CODE_OK 0
+#define CODE_WRONG 1 /* *BAN: THE BAN THIS WRONG CODE STARTED, OR 0 */
+#define CODE_BANNED 2 /* *BAN: SECONDS LEFT */
+#define CODE_BUSY 3 /* THIS ADDRESS IS STILL TRYING ANOTHER CODE */
+
+struct	S_BAN
+{
+	uint32_t	IP;
+	int			WRONG; /* WRONG CODES IN A ROW */
+	int			TRYING; /* ITS LAST WRONG CODE IS STILL WAITING 2 SECONDS */
+	ULONGLONG	UNTIL; /* GETTICKCOUNT64(): BANNED UNTIL THEN */
+	ULONGLONG	LAST; /* THE LAST WRONG CODE */
+};
+
+static struct S_BAN	G__BANS__[BAN_SLOTS];
+static SRWLOCK		G__BAN_LOCK__ = SRWLOCK_INIT;
+
+/* HOW LONG THE NTH BAN (1 = THE FIRST) TAKES, IN SECONDS */
+static DWORD
+	BAN_SECONDS(int NTH)
+{
+	static const DWORD	FIRST[5] = {10, 30, 5 * 60, 10 * 60, 20 * 60};
+	DWORD				SECONDS;
+
+	if (NTH <= 5)
+		return (FIRST[NTH - 1]);
+
+	SECONDS = FIRST[4];
+
+	while (NTH-- > 5 && SECONDS < BAN_MAX_SECONDS)
+		SECONDS *= 2;
+
+	if (SECONDS > BAN_MAX_SECONDS)
+		SECONDS = BAN_MAX_SECONDS;
+
+	return (SECONDS);
+}
+
+/*
+# THE PLACE OF IP, OR THE OLDEST ONE THAT HOLDS NO BAN AND NO TRY. NULL WHEN
+# EVERY PLACE HOLDS ONE. CALLED WITH THE LOCK.
+*/
+static struct S_BAN
+	*BAN_SLOT(uint32_t IP, ULONGLONG NOW)
+{
+	struct S_BAN	*FREE;
+	int				I;
+
+	FREE = NULL;
+
+	for (I = 0; I < BAN_SLOTS; ++I)
+	{
+		if (G__BANS__[I].IP == IP)
+			return (&G__BANS__[I]);
+
+		if (
+			!G__BANS__[I].TRYING &&
+			G__BANS__[I].UNTIL <= NOW &&
+			(!FREE || G__BANS__[I].LAST < FREE->LAST)
+		)
+			FREE = &G__BANS__[I];
+	}
+
+	if (!FREE)
+		return (NULL);
+
+	memset(FREE, 0, sizeof(*FREE));
+	FREE->IP = IP;
+	return (FREE);
+}
+
+/* HOW MANY SECONDS IP STILL HAS TO WAIT, 0 = NOT BANNED */
+static DWORD
+	BANNED_FOR(uint32_t IP)
+{
+	const ULONGLONG	NOW = GetTickCount64();
+	DWORD			LEFT;
+	int				I;
+
+	LEFT = 0;
+	AcquireSRWLockShared(&G__BAN_LOCK__);
+
+	for (I = 0; I < BAN_SLOTS; ++I)
+	{
+		if (G__BANS__[I].IP == IP && G__BANS__[I].UNTIL > NOW)
+			LEFT = (DWORD)((G__BANS__[I].UNTIL - NOW + 999) / 1000);
+	}
+
+	ReleaseSRWLockShared(&G__BAN_LOCK__);
+	return (LEFT);
+}
+
+/*
+# THE CODE THAT CAME FROM IP: CODE_OK, CODE_WRONG (2 SECONDS LATER),
+# CODE_BANNED OR CODE_BUSY. THE CODE IS NOT EVEN LOOKED AT WHILE IP IS
+# BANNED OR STILL BUSY WITH ITS LAST WRONG CODE.
+*/
+static int
+	CHECK_CODE(uint32_t IP, int32_t CODE, DWORD *BAN)
+{
+	const ULONGLONG	NOW = GetTickCount64();
+	struct S_BAN	*B;
+	int				RESULT;
+
+	*BAN = 0;
+	AcquireSRWLockExclusive(&G__BAN_LOCK__);
+	B = BAN_SLOT(IP, NOW);
+
+	if (!B)
+		RESULT = CODE_BUSY; /* EVERY PLACE HOLDS A BAN: NO GUESSING NOW */
+	else if (B->UNTIL > NOW)
+	{
+		*BAN = (DWORD)((B->UNTIL - NOW + 999) / 1000);
+		RESULT = CODE_BANNED;
+	}
+	else if (B->TRYING)
+		RESULT = CODE_BUSY;
+	else if (CODE == G_CODE)
+	{
+		memset(B, 0, sizeof(*B)); /* THE RIGHT CODE: ALL IS FORGOTTEN */
+		RESULT = CODE_OK;
+	}
+	else
+	{
+		if (B->LAST && NOW - B->LAST > BAN_FORGET_MS)
+			B->WRONG = 0;
+
+		B->LAST = NOW;
+		B->TRYING = 1;
+
+		if (++B->WRONG % BAN_EVERY == 0)
+		{
+			*BAN = BAN_SECONDS(B->WRONG / BAN_EVERY);
+			B->UNTIL = NOW + (ULONGLONG)*BAN * 1000;
+		}
+
+		RESULT = CODE_WRONG;
+	}
+
+	ReleaseSRWLockExclusive(&G__BAN_LOCK__);
+
+	if (RESULT != CODE_WRONG)
+		return (RESULT);
+
+	Sleep(2000);
+	AcquireSRWLockExclusive(&G__BAN_LOCK__);
+
+	if (B->IP == IP)
+		B->TRYING = 0; /* A TRYING PLACE IS NEVER GIVEN TO ANOTHER ADDRESS */
+
+	ReleaseSRWLockExclusive(&G__BAN_LOCK__);
+	return (RESULT);
+}
+
+/* {MAGIC, REPLY_BANNED, SECONDS}. AN OLDER VIEWER ONLY SAYS "AN ERROR" */
+static void
+	REPLY_BAN(SOCKET S, DWORD SECONDS)
+{
+	int32_t	MESSAGE[3];
+
+	MESSAGE[0] = INWAY_MAGIC;
+	MESSAGE[1] = REPLY_BANNED;
+	MESSAGE[2] = (int32_t)SECONDS;
+	SEND_ALL(S, MESSAGE, sizeof(MESSAGE));
+	shutdown(S, SD_SEND);
+	Sleep(200);
+}
+
+/* THE ANSWER TO A CODE THAT WAS NOT RIGHT (RESULT OF CHECK_CODE) */
+static void
+	ANSWER_CODE(SOCKET S, int RESULT, DWORD BAN, const char *WHO)
+{
+	if (RESULT == CODE_BUSY)
+	{
+		REPLY(S, REPLY_BUSY);
+		return ;
+	}
+
+	if (RESULT == CODE_BANNED)
+	{
+		REPLY_BAN(S, BAN);
+		return ;
+	}
+
+	TELL("{r}", STR_N_WRONG, WHO);
+
+	if (!BAN)
+	{
+		REPLY(S, REPLY_WRONG_CODE);
+		return ;
+	}
+
+	TELL("{r}", STR_N_BANNED, WHO);
+	REPLY_BAN(S, BAN);
+}
+
+/*
+# A NEWER VIEWER SENDS ITS PC NAME RIGHT BEHIND THE CODE, AS AN MSG_NAME
+# MESSAGE; AN OLDER INWAY HERE SKIPS IT LIKE ANY MESSAGE IT DOES NOT KNOW.
+# AN OLDER VIEWER SENDS NOTHING, SO AFTER A MOMENT IT IS THE ADDRESS ALONE.
+# ONLY LETTERS, NUMBERS AND "-" "_" "." ARE KEPT: THE NAME ALSO GOES ON THE
+# COMMAND LINE OF THE BANNER AND OF THE ACCEPT WINDOW.
+*/
+static void
+	READ_NAME(SOCKET S, char *WHO, size_t CAP)
+{
+	struct S_MSG_HDR	HDR;
+	fd_set				READ;
+	struct timeval		TV;
+	char				NAME[64];
+	char				CLEAN[48];
+	DWORD				TIMEOUT;
+	size_t				N;
+	size_t				I;
+
+	FD_ZERO(&READ);
+	FD_SET(S, &READ);
+	TV.tv_sec = 0;
+	TV.tv_usec = 300000;
+
+	if (
+		select(0, &READ, NULL, NULL, &TV) != 1 ||
+		recv(S, (char *)&HDR, sizeof(HDR), MSG_PEEK) != (int)sizeof(HDR) ||
+		HDR.TYPE != MSG_NAME ||
+		HDR.BYTES == 0 ||
+		HDR.BYTES >= sizeof(NAME)
+	)
+		return ;
+
+	TIMEOUT = 3000;
+	setsockopt(S, SOL_SOCKET, SO_RCVTIMEO, (char *)&TIMEOUT, sizeof(TIMEOUT));
+
+	if (!RECV_ALL(S, &HDR, sizeof(HDR)) || !RECV_ALL(S, NAME, (int)HDR.BYTES))
+		HDR.BYTES = 0;
+
+	TIMEOUT = 0;
+	setsockopt(S, SOL_SOCKET, SO_RCVTIMEO, (char *)&TIMEOUT, sizeof(TIMEOUT));
+	N = 0;
+
+	for (I = 0; I < HDR.BYTES && N + 1 < sizeof(CLEAN); ++I)
+	{
+		if (
+			(NAME[I] >= 'A' && NAME[I] <= 'Z') ||
+			(NAME[I] >= 'a' && NAME[I] <= 'z') ||
+			(NAME[I] >= '0' && NAME[I] <= '9') ||
+			NAME[I] == '-' ||
+			NAME[I] == '_' ||
+			NAME[I] == '.'
+		)
+			CLEAN[N++] = NAME[I];
+	}
+
+	CLEAN[N] = '\0';
+
+	if (N)
+		snprintf(WHO + strlen(WHO), CAP - strlen(WHO), " - %s", CLEAN);
+}
+/*   /\   #==========================================================#   /\   */
+/*  //\\  |                       WRONG CODES                        |  //\\  */
+/* '""""' #==========================================================# '""""' */
+
+/* .,,,,. #==========================================================# .,,,,. */
 /*  \\//  |                   GOING THROUGH THIS PC                  |  \\//  */
 /*   \/   #==========================================================#   \/   */
 /*
@@ -1692,89 +2093,119 @@ static int
 
 	for (P = TEXT; *P; ++P)
 	{
-		if (!((*P >= 'A' && *P <= 'Z') || (*P >= 'a' && *P <= 'z') ||
-			(*P >= '0' && *P <= '9') || *P == '.' || *P == '-' || *P == '_'))
-		{
+		if (
+			!(
+				(*P >= 'A' && *P <= 'Z') ||
+				(*P >= 'a' && *P <= 'z') ||
+				(*P >= '0' && *P <= '9') ||
+				*P == '.' ||
+				*P == '-' ||
+				*P == '_'
+			)
+		)
 			return (0);
-		}
 	}
+
 	return (P != TEXT);
 }
 
 /* THE VIEWER SENT INWAY_RELAY INSTEAD OF A CODE */
 static void
-	PASS_ON(SOCKET S, const char *WHO)
+	PASS_ON(SOCKET S, const char *WHO, uint32_t FROM)
 {
 	int32_t			REQUEST[2]; /* THE CODE (0 = ASK), THE ADDRESS LENGTH */
 	int32_t			MESSAGE[3];
 	char			TARGET[64];
 	char			TO[24];
-	char			ROUTE[96];
+	char			ROUTE[INWAY_WHO + 40];
 	DWORD			TIMEOUT;
+	DWORD			BAN;
 	uint32_t		IP;
 	SOCKET			NEXT;
 	int				ANSWER;
+	int				CHECK;
+
+	BAN = BANNED_FOR(FROM);
+
+	if (BAN)
+	{
+		REPLY_BAN(S, BAN);
+		return ;
+	}
 
 	TIMEOUT = 10000;
 	setsockopt(S, SOL_SOCKET, SO_RCVTIMEO, (char *)&TIMEOUT, sizeof(TIMEOUT));
-	if (!RECV_ALL(S, REQUEST, sizeof(REQUEST)) || REQUEST[1] <= 0 ||
+
+	if (
+		!RECV_ALL(S, REQUEST, sizeof(REQUEST)) ||
+		REQUEST[1] <= 0 ||
 		REQUEST[1] >= (int32_t)sizeof(TARGET) ||
-		!RECV_ALL(S, TARGET, REQUEST[1]))
-	{
+		!RECV_ALL(S, TARGET, REQUEST[1])
+	)
 		return ;
-	}
+
 	TARGET[REQUEST[1]] = '\0';
 	TIMEOUT = 0;
 	setsockopt(S, SOL_SOCKET, SO_RCVTIMEO, (char *)&TIMEOUT, sizeof(TIMEOUT));
+
 	if (!SAFE_TARGET(TARGET))
 	{
 		REPLY(S, REPLY_NO_PC);
 		return ;
 	}
+
 	if (REQUEST[0] == 0)
 	{
-		ANSWER = (G_WORKER || G_BACKGROUND) ? SERVICE_ASK(S, WHO, TARGET) :
-			HTMLUI_ASK(S, WHO, TARGET);
+		if (G_WORKER || G_BACKGROUND)
+			ANSWER = SERVICE_ASK(S, WHO, TARGET);
+		else
+			ANSWER = HTMLUI_ASK(S, WHO, TARGET);
+
+		if (ANSWER == 0)
+			REPLY(S, REPLY_DECLINED);
+		else if (ANSWER == ASK_NOBODY)
+			REPLY(S, REPLY_NEED_CODE);
+
 		if (ANSWER != 1)
-		{
-			if (ANSWER == ASK_NOBODY || ANSWER == 0)
-			{
-				REPLY(S, ANSWER == 0 ? REPLY_DECLINED : REPLY_NEED_CODE);
-			}
 			return ;
-		}
-	}
-	else if (REQUEST[0] != G_CODE)
-	{
-		TELL("{r}", STR_N_WRONG, WHO);
-		Sleep(++G__WRONG_IN_A_ROW__ >= 5 ? 30000 : 2000);
-		REPLY(S, REPLY_WRONG_CODE);
-		return ;
 	}
 	else
 	{
-		G__WRONG_IN_A_ROW__ = 0;
+		CHECK = CHECK_CODE(FROM, REQUEST[0], &BAN);
+
+		if (CHECK != CODE_OK)
+		{
+			ANSWER_CODE(S, CHECK, BAN, WHO);
+			return ;
+		}
 	}
+
 	NEXT = INVALID_SOCKET;
-	if (PARSE_ADDRESS(TARGET, &IP) != 0 || !IS_LOCAL_NETWORK(IP) ||
+
+	if (
+		PARSE_ADDRESS(TARGET, &IP) != 0 ||
+		!IS_LOCAL_NETWORK(IP) ||
 		(NEXT = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)) == INVALID_SOCKET ||
-		!NET_CONNECT(NEXT, IP))
+		!NET_CONNECT(NEXT, IP)
+	)
 	{
 		if (NEXT != INVALID_SOCKET)
-		{
 			closesocket(NEXT);
-		}
+
 		REPLY(S, REPLY_NO_PC);
 		return ;
 	}
+
 	MESSAGE[0] = INWAY_MAGIC;
 	MESSAGE[1] = REPLY_RELAY_OK;
 	MESSAGE[2] = REPLY_RELAY_OK;
+
 	if (!SEND_ALL(S, MESSAGE, sizeof(MESSAGE)))
 	{
 		closesocket(NEXT);
 		return ;
 	}
+
 	IP_SHORT(IP, TO, sizeof(TO));
 	snprintf(ROUTE, sizeof(ROUTE), "%s %s %s", WHO, SYM("→", "->"), TO);
 	TELL("{y}", STR_N_RELAYING, ROUTE);
@@ -1791,10 +2222,13 @@ static DWORD WINAPI
 	SOCKET				S;
 	struct sockaddr_in	PEER;
 	int					SIZE;
-	char				WHO[24];
+	char				WHO[INWAY_WHO];
 	DWORD				TIMEOUT;
+	DWORD				BAN;
+	uint32_t			IP;
 	int32_t				GOT;
 	int					ANSWER;
+	int					CHECK;
 	HANDLE				ADMIN;
 	SOCKET				LOCAL;
 	struct S_NOTICE		NOTICE;
@@ -1804,30 +2238,59 @@ static DWORD WINAPI
 	memset(&PEER, 0, sizeof(PEER));
 	SIZE = sizeof(PEER);
 	getpeername(S, (struct sockaddr *)&PEER, &SIZE);
-	IP_SHORT(ntohl(PEER.sin_addr.s_addr), WHO, sizeof(WHO));
+	IP = ntohl(PEER.sin_addr.s_addr);
+	IP_SHORT(IP, WHO, sizeof(WHO));
 	/* FIRST THE VIEWER SENDS ITS CODE; 0 MEANS "PLEASE ASK THEM" */
 	TIMEOUT = 10000;
 	setsockopt(S, SOL_SOCKET, SO_RCVTIMEO, (char *)&TIMEOUT, sizeof(TIMEOUT));
 	GOT = -1;
+
 	if (!RECV_ALL(S, &GOT, 4))
 	{
 		closesocket(S);
 		return (0);
 	}
+
 	TIMEOUT = 0;
 	setsockopt(S, SOL_SOCKET, SO_RCVTIMEO, (char *)&TIMEOUT, sizeof(TIMEOUT));
+
 	if (GOT == INWAY_RELAY)
 	{
-		PASS_ON(S, WHO); /* NOT FOR THIS PC: IT ONLY GOES THROUGH */
+		PASS_ON(S, WHO, IP); /* NOT FOR THIS PC: IT ONLY GOES THROUGH */
 		closesocket(S);
 		return (0);
 	}
+
+	READ_NAME(S, WHO, sizeof(WHO)); /* "2.253" -> "2.253 - LAPTOP-D746JUV9" */
+	BAN = BANNED_FOR(IP);
+
+	if (BAN)
+	{
+		REPLY_BAN(S, BAN);
+		closesocket(S);
+		return (0);
+	}
+
+	/* A WRONG CODE NEVER HOLDS UP SOMEONE WITH THE RIGHT ONE */
+	if (GOT != 0)
+	{
+		CHECK = CHECK_CODE(IP, GOT, &BAN);
+
+		if (CHECK != CODE_OK)
+		{
+			ANSWER_CODE(S, CHECK, BAN, WHO);
+			closesocket(S);
+			return (0);
+		}
+	}
+
 	if (InterlockedCompareExchange(&G__BUSY__, 1, 0) != 0)
 	{
 		REPLY(S, REPLY_BUSY);
 		closesocket(S);
 		return (0);
 	}
+
 	if (GOT == 0 && (G_WORKER || G_BACKGROUND) && SERVER_UPDATING())
 	{
 		InterlockedExchange(&G__BUSY__, 0);
@@ -1835,6 +2298,7 @@ static DWORD WINAPI
 		closesocket(S);
 		return (0);
 	}
+
 	/*
 	# NO CODE: SOMEONE AT THIS PC IS ASKED TO CLICK ACCEPT, ALSO ON A SERVER
 	# (SERVICE_ASK). A SERVER THAT IS LOCKED, OR WHERE NOBODY IS SIGNED IN,
@@ -1843,8 +2307,12 @@ static DWORD WINAPI
 	if (GOT == 0)
 	{
 		TELL("{c}", STR_N_ASKING, WHO);
-		ANSWER = (G_WORKER || G_BACKGROUND) ? SERVICE_ASK(S, WHO, NULL) :
-			HTMLUI_ASK(S, WHO, NULL);
+
+		if (G_WORKER || G_BACKGROUND)
+			ANSWER = SERVICE_ASK(S, WHO, NULL);
+		else
+			ANSWER = HTMLUI_ASK(S, WHO, NULL);
+
 		if (ANSWER == ASK_NOBODY)
 		{
 			InterlockedExchange(&G__BUSY__, 0);
@@ -1852,33 +2320,24 @@ static DWORD WINAPI
 			closesocket(S);
 			return (0);
 		}
+
 		if (ANSWER != 1)
 		{
 			InterlockedExchange(&G__BUSY__, 0);
+
 			if (ANSWER == 0)
 			{
 				REPLY(S, REPLY_DECLINED);
 				TELL("{r}", STR_N_REFUSED, WHO);
 			}
 			else
-			{
 				TELL("{d}", STR_N_GAVE_UP, WHO);
-			}
+
 			closesocket(S);
 			return (0);
 		}
 	}
-	else if (GOT != G_CODE)
-	{
-		TELL("{r}", STR_N_WRONG, WHO);
-		/* SLOW DOWN GUESSING, A LOT AFTER 5 WRONG CODES IN A ROW */
-		Sleep(++G__WRONG_IN_A_ROW__ >= 5 ? 30000 : 2000);
-		InterlockedExchange(&G__BUSY__, 0);
-		REPLY(S, REPLY_WRONG_CODE);
-		closesocket(S);
-		return (0);
-	}
-	G__WRONG_IN_A_ROW__ = 0;
+
 	if ((G_WORKER || G_BACKGROUND) && SERVER_UPDATING())
 	{
 		InterlockedExchange(&G__BUSY__, 0);
@@ -1886,17 +2345,19 @@ static DWORD WINAPI
 		closesocket(S);
 		return (0);
 	}
+
 	ADMIN = NULL;
 	LOCAL = INVALID_SOCKET;
+
 	if (!G_WORKER && !G_BACKGROUND && !SERVICE_IS_ADMIN())
 	{
 		TELL("{c}", STR_N_ADMIN_ASK, WHO);
 		ADMIN = ADMIN_HANDOVER(WHO, &LOCAL);
+
 		if (!ADMIN)
-		{
 			TELL("{d}", STR_N_ADMIN_NO, WHO);
-		}
 	}
+
 	EnterCriticalSection(&G_CONSOLE_LOCK);
 	snprintf(G_HOST_STATUS, sizeof(G_HOST_STATUS), "%s", WHO);
 	LeaveCriticalSection(&G_CONSOLE_LOCK);
@@ -1908,11 +2369,13 @@ static DWORD WINAPI
 	memset(&NOTICE, 0, sizeof(NOTICE));
 	NOTICE_WATCH = NULL;
 	NOTICE.PROCESS = SERVICE_NOTICE_START(WHO);
+
 	if (NOTICE.PROCESS)
 	{
 		NOTICE.S = S;
 		NOTICE_WATCH = CreateThread(NULL, 0, NOTICE_THREAD, &NOTICE, 0, NULL);
 	}
+
 	if (ADMIN)
 	{
 		/* THE ADMIN COPY SERVES; "DISCONNECT" STILL WORKS FROM HERE */
@@ -1924,12 +2387,12 @@ static DWORD WINAPI
 		InterlockedExchange(&G_RUNNING, 0);
 	}
 	else
-	{
 		SERVE(S, WHO);
-	}
+
 	if (NOTICE.PROCESS)
 	{
 		InterlockedExchange(&NOTICE.ENDED, 1);
+
 		if (NOTICE_WATCH)
 		{
 			/* SERVICE_NOTICE_STOP() CLOSES THE HANDLE: KEEP OUR OWN COPY */
@@ -1938,11 +2401,11 @@ static DWORD WINAPI
 			CloseHandle(NOTICE_WATCH);
 		}
 		else
-		{
 			SERVICE_NOTICE_STOP(DUPLICATE(NOTICE.PROCESS));
-		}
+
 		CloseHandle(NOTICE.PROCESS);
 	}
+
 	closesocket(S);
 	EnterCriticalSection(&G_CONSOLE_LOCK);
 	G_HOST_STATUS[0] = '\0';
@@ -1965,19 +2428,21 @@ SOCKET
 	struct sockaddr_in	A;
 
 	LS = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+
 	if (LS == INVALID_SOCKET)
-	{
 		return (INVALID_SOCKET);
-	}
+
 	memset(&A, 0, sizeof(A));
 	A.sin_family = AF_INET;
 	A.sin_port = htons(INWAY_PORT);
 	A.sin_addr.s_addr = htonl(INADDR_ANY);
+
 	if (bind(LS, (struct sockaddr *)&A, sizeof(A)) != 0 || listen(LS, 4) != 0)
 	{
 		closesocket(LS);
 		return (INVALID_SOCKET);
 	}
+
 	NAME_ANSWER_START(); /* "WHICH PC IS CALLED ...?" FROM OTHER INWAYS */
 	return (LS);
 }
@@ -1989,14 +2454,17 @@ DWORD WINAPI
 	HANDLE	T;
 
 	(void)PARAMETER;
+
 	for (;;)
 	{
 		S = accept(G_LISTEN, NULL, NULL);
+
 		if (S == INVALID_SOCKET)
 		{
 			Sleep(200);
 			continue ;
 		}
+
 		T = CreateThread(
 			NULL,
 			0,
@@ -2005,15 +2473,13 @@ DWORD WINAPI
 			0,
 			NULL
 		);
+
 		if (T)
-		{
 			CloseHandle(T);
-		}
 		else
-		{
 			closesocket(S);
-		}
 	}
+
 	return (0);
 }
 
@@ -2024,15 +2490,14 @@ void
 	HANDLE	T;
 
 	G_LISTEN = OPEN_LISTENER();
+
 	if (G_LISTEN == INVALID_SOCKET)
-	{
 		return ;
-	}
+
 	T = CreateThread(NULL, 0, HOST_THREAD, NULL, 0, NULL);
+
 	if (T)
-	{
 		CloseHandle(T);
-	}
 }
 /*   /\   #==========================================================#   /\   */
 /*  //\\  |                        LISTENING                         |  //\\  */

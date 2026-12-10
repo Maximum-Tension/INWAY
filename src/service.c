@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/11/24 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/09 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -465,11 +465,12 @@ static void
 {
 	WCHAR	PF[MAX_PATH];
 
-	if (!GetEnvironmentVariableW(L"ProgramW6432", PF, MAX_PATH) &&
-		!GetEnvironmentVariableW(L"ProgramFiles", PF, MAX_PATH))
-	{
+	if (
+		!GetEnvironmentVariableW(L"ProgramW6432", PF, MAX_PATH) &&
+		!GetEnvironmentVariableW(L"ProgramFiles", PF, MAX_PATH)
+	)
 		lstrcpyW(PF, L"C:\\Program Files");
-	}
+
 	swprintf(OUTPUT, MAX_PATH, L"%ls\\%ls", PF, FOLDER);
 }
 
@@ -490,18 +491,21 @@ static void
 	memset(&SI, 0, sizeof(SI));
 	SI.cb = sizeof(SI);
 	memset(&PI, 0, sizeof(PI));
-	if (CreateProcessW(
-		NULL,
-		COMMAND,
-		NULL,
-		NULL,
-		FALSE,
-		CREATE_NO_WINDOW,
-		NULL,
-		NULL,
-		&SI,
-		&PI
-	))
+
+	if (
+		CreateProcessW(
+			NULL,
+			COMMAND,
+			NULL,
+			NULL,
+			FALSE,
+			CREATE_NO_WINDOW,
+			NULL,
+			NULL,
+			&SI,
+			&PI
+		)
+	)
 	{
 		WaitForSingleObject(PI.hProcess, 20000);
 		CloseHandle(PI.hThread);
@@ -560,14 +564,15 @@ static void
 	int				I;
 
 	ControlService(S, SERVICE_CONTROL_STOP, &ST);
+
 	for (I = 0; I < 50; ++I)
 	{
 		if (!QueryServiceStatus(S, &ST) || ST.dwCurrentState == SERVICE_STOPPED)
-		{
 			break ;
-		}
+
 		Sleep(200);
 	}
+
 	Sleep(500); /* LET THE HELPER EXIT AND FREE THE FILE */
 }
 
@@ -575,11 +580,11 @@ static void
 static void
 	DELETE_LATER(const WCHAR *PATH)
 {
-	if (GetFileAttributesW(PATH) != INVALID_FILE_ATTRIBUTES &&
-		!DeleteFileW(PATH))
-	{
+	if (
+		GetFileAttributesW(PATH) != INVALID_FILE_ATTRIBUTES &&
+		!DeleteFileW(PATH)
+	)
 		MoveFileExW(PATH, NULL, MOVEFILE_DELAY_UNTIL_REBOOT);
-	}
 }
 
 static void
@@ -599,8 +604,13 @@ static void
 {
 	G__SVC_STATUS__.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
 	G__SVC_STATUS__.dwCurrentState = STATE;
-	G__SVC_STATUS__.dwControlsAccepted = (STATE == SERVICE_RUNNING) ?
-		SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN : 0;
+	G__SVC_STATUS__.dwControlsAccepted = 0;
+
+	if (STATE == SERVICE_RUNNING)
+		G__SVC_STATUS__.dwControlsAccepted = (
+			SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN
+		);
+
 	G__SVC_STATUS__.dwWaitHint = 5000;
 	SetServiceStatus(G__SVC_HANDLE__, &G__SVC_STATUS__);
 }
@@ -625,36 +635,44 @@ static void
 	DWORD	TYPE;
 	DWORD	NEW_VALUE;
 
-	if (RegCreateKeyExW(
-		HKEY_LOCAL_MACHINE,
-		L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
-		0,
-		NULL,
-		0,
-		KEY_READ | KEY_WRITE,
-		NULL,
-		&KEY,
-		NULL
-	) != ERROR_SUCCESS)
-	{
+	if (
+		RegCreateKeyExW(
+			HKEY_LOCAL_MACHINE,
+			L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+			0,
+			NULL,
+			0,
+			KEY_READ | KEY_WRITE,
+			NULL,
+			&KEY,
+			NULL
+		) != ERROR_SUCCESS
+	)
 		return ;
-	}
+
 	VALUE = 0;
 	SIZE = sizeof(VALUE);
-	if (RegQueryValueExW(
-		KEY,
-		L"SoftwareSASGeneration",
-		NULL,
-		&TYPE,
-		(BYTE *)&VALUE,
-		&SIZE
-	) != ERROR_SUCCESS || TYPE != REG_DWORD)
-	{
+
+	if (
+		RegQueryValueExW(
+			KEY,
+			L"SoftwareSASGeneration",
+			NULL,
+			&TYPE,
+			(BYTE *)&VALUE,
+			&SIZE
+		) != ERROR_SUCCESS ||
+		TYPE != REG_DWORD
+	)
 		VALUE = 0;
-	}
+
 	if (VALUE != 1 && VALUE != 3) /* 1 = SERVICES, 3 = SERVICES + EASE */
 	{
-		NEW_VALUE = (VALUE == 2) ? 3 : 1;
+		if (VALUE == 2)
+			NEW_VALUE = 3;
+		else
+			NEW_VALUE = 1;
+
 		RegSetValueExW(
 			KEY,
 			L"SoftwareSASGeneration",
@@ -664,6 +682,7 @@ static void
 			sizeof(NEW_VALUE)
 		);
 	}
+
 	RegCloseKey(KEY);
 }
 
@@ -675,15 +694,15 @@ static void
 	T_SEND_SAS		SEND;
 
 	SAS = LoadLibraryW(L"sas.dll");
+
 	if (!SAS)
-	{
 		return ;
-	}
+
 	SEND = (T_SEND_SAS)(void *)GetProcAddress(SAS, "SendSAS");
+
 	if (SEND)
-	{
 		SEND(FALSE);
-	}
+
 	FreeLibrary(SAS);
 }
 
@@ -702,18 +721,21 @@ static HANDLE
 	ME = NULL;
 	DUP = NULL;
 	PROCESS = NULL;
+
 	if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &ME))
-	{
 		return (NULL);
-	}
-	if (DuplicateTokenEx(
-		ME,
-		TOKEN_ALL_ACCESS,
-		NULL,
-		SecurityImpersonation,
-		TokenPrimary,
-		&DUP
-	) && SetTokenInformation(DUP, TokenSessionId, &SESSION, sizeof(SESSION)))
+
+	if (
+		DuplicateTokenEx(
+			ME,
+			TOKEN_ALL_ACCESS,
+			NULL,
+			SecurityImpersonation,
+			TokenPrimary,
+			&DUP
+		) &&
+		SetTokenInformation(DUP, TokenSessionId, &SESSION, sizeof(SESSION))
+	)
 	{
 		EXE_PATH(EXE);
 		swprintf(
@@ -727,28 +749,31 @@ static HANDLE
 		SI.cb = sizeof(SI);
 		SI.lpDesktop = L"winsta0\\default";
 		memset(&PI, 0, sizeof(PI));
-		if (CreateProcessAsUserW(
-			DUP,
-			NULL,
-			COMMAND,
-			NULL,
-			NULL,
-			FALSE,
-			CREATE_NO_WINDOW,
-			NULL,
-			NULL,
-			&SI,
-			&PI
-		))
+
+		if (
+			CreateProcessAsUserW(
+				DUP,
+				NULL,
+				COMMAND,
+				NULL,
+				NULL,
+				FALSE,
+				CREATE_NO_WINDOW,
+				NULL,
+				NULL,
+				&SI,
+				&PI
+			)
+		)
 		{
 			CloseHandle(PI.hThread);
 			PROCESS = PI.hProcess;
 		}
 	}
+
 	if (DUP)
-	{
 		CloseHandle(DUP);
-	}
+
 	CloseHandle(ME);
 	return (PROCESS);
 }
@@ -780,10 +805,10 @@ static void WINAPI
 		SVC_NAME,
 		CONTROL_HANDLER
 	);
+
 	if (!G__SVC_HANDLE__)
-	{
 		return ;
-	}
+
 	G__SVC_STOP__ = CreateEventW(NULL, TRUE, FALSE, NULL);
 	ALLOW_SAS();
 	SAS_EVENT = CreateEventW(NULL, FALSE, FALSE, INWAY_SAS_EVENT);
@@ -791,21 +816,23 @@ static void WINAPI
 	WAITS[1] = SAS_EVENT;
 	SET_STATE(SERVICE_RUNNING);
 	FIREWALL = CreateThread(NULL, 0, ALLOW_NAME_LOOKUP, NULL, 0, NULL);
+
 	if (FIREWALL)
-	{
 		CloseHandle(FIREWALL);
-	}
+
 	UPDATER = NULL;
+
 	if (!G__SVC_NO_UPDATE__) /* SERVERS UPDATE THEMSELVES, SEE UPDATE.C */
-	{
 		UPDATER = CreateThread(NULL, 0, UPDATE_THREAD, G__SVC_STOP__, 0, NULL);
-	}
+
 	WORKER = NULL;
 	WORKER_SESSION = 0XFFFFFFFF;
+
 	for (;;)
 	{
 		SESSION = WTSGetActiveConsoleSessionId();
 		DEAD = (!WORKER || WaitForSingleObject(WORKER, 0) == WAIT_OBJECT_0);
+
 		if (SESSION != 0XFFFFFFFF && (DEAD || SESSION != WORKER_SESSION))
 		{
 			if (WORKER)
@@ -814,33 +841,35 @@ static void WINAPI
 				WaitForSingleObject(WORKER, 3000);
 				CloseHandle(WORKER);
 			}
+
 			WORKER = LAUNCH_WORKER(SESSION);
 			WORKER_SESSION = SESSION;
 		}
+
 		WAKE = WaitForMultipleObjects(SAS_EVENT ? 2 : 1, WAITS, FALSE, 1000);
+
 		if (WAKE == WAIT_OBJECT_0)
-		{
 			break ; /* THE SERVICE IS STOPPING */
-		}
+
 		if (WAKE == WAIT_OBJECT_0 + 1)
-		{
 			PRESS_CTRL_ALT_DEL(); /* THE HELPER ASKED FOR IT */
-		}
 	}
+
 	if (SAS_EVENT)
-	{
 		CloseHandle(SAS_EVENT);
-	}
+
 	if (WORKER)
 	{
 		TerminateProcess(WORKER, 0);
 		CloseHandle(WORKER);
 	}
+
 	if (UPDATER)
 	{
 		WaitForSingleObject(UPDATER, 3000);
 		CloseHandle(UPDATER);
 	}
+
 	SET_STATE(SERVICE_STOPPED);
 }
 
@@ -855,7 +884,11 @@ int
 	TABLE[0].lpServiceProc = SERVICE_MAIN;
 	TABLE[1].lpServiceName = NULL;
 	TABLE[1].lpServiceProc = NULL;
-	return (StartServiceCtrlDispatcherW(TABLE) ? 0 : 1);
+
+	if (StartServiceCtrlDispatcherW(TABLE))
+		return (0);
+	else
+		return (1);
 }
 
 /* THE HELPER: NO WINDOW OF ITS OWN, IT ONLY SHARES THE SCREEN */
@@ -863,10 +896,10 @@ int
 	SERVICE_WORKER(void)
 {
 	G_WORKER = 1;
+
 	while ((G_LISTEN = OPEN_LISTENER()) == INVALID_SOCKET)
-	{
 		Sleep(2000);
-	}
+
 	HOST_THREAD(NULL);
 	return (0);
 }
@@ -893,10 +926,10 @@ static int
 	DWORD	LEN;
 
 	LEN = GetEnvironmentVariableW(L"LOCALAPPDATA", OUTPUT, MAX_PATH - 16);
+
 	if (!LEN || LEN >= MAX_PATH - 16)
-	{
 		return (0);
-	}
+
 	lstrcatW(OUTPUT, L"\\INWAY");
 	return (1);
 }
@@ -910,17 +943,33 @@ static void
 	DWORD	BYTES;
 
 	OUTPUT[0] = L'\0';
-	if (RegOpenKeyExW(HKEY_CURRENT_USER, USER_RUN_KEY, 0, KEY_READ, &KEY) !=
-		ERROR_SUCCESS)
-	{
+
+	if (
+		RegOpenKeyExW(
+			HKEY_CURRENT_USER,
+			USER_RUN_KEY,
+			0,
+			KEY_READ,
+			&KEY
+		) != ERROR_SUCCESS
+	)
 		return ;
-	}
+
 	BYTES = (CHARS - 1) * sizeof(WCHAR);
-	if (RegQueryValueExW(KEY, USER_VALUE, NULL, &TYPE, (BYTE *)OUTPUT,
-		&BYTES) != ERROR_SUCCESS || TYPE != REG_SZ)
-	{
+
+	if (
+		RegQueryValueExW(
+			KEY,
+			USER_VALUE,
+			NULL,
+			&TYPE,
+			(BYTE *)OUTPUT,
+			&BYTES
+		) != ERROR_SUCCESS ||
+		TYPE != REG_SZ
+	)
 		BYTES = 0;
-	}
+
 	OUTPUT[BYTES / sizeof(WCHAR)] = L'\0';
 	RegCloseKey(KEY);
 }
@@ -938,18 +987,18 @@ static int
 	for (I = 0; I < 100; ++I)
 	{
 		EVENT = OpenEventW(EVENT_MODIFY_STATE, FALSE, SVC_USER_EVENT);
+
 		if (!EVENT)
-		{
 			break ;
-		}
+
 		SetEvent(EVENT); /* AGAIN EACH TIME: A NEW ONE MAY HAVE STARTED */
 		CloseHandle(EVENT);
 		Sleep(100);
 	}
+
 	if (I)
-	{
 		Sleep(300); /* LET IT CLOSE ITS FILE */
-	}
+
 	return (I != 0);
 }
 
@@ -960,15 +1009,15 @@ int
 	SC_HANDLE	S;
 
 	M = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+
 	if (!M)
-	{
 		return (0);
-	}
+
 	S = OpenServiceW(M, SVC_NAME, SERVICE_QUERY_STATUS);
+
 	if (S)
-	{
 		CloseServiceHandle(S);
-	}
+
 	CloseServiceHandle(M);
 	return (S != NULL);
 }
@@ -992,6 +1041,7 @@ int
 		SAY_LANG("{r}", STR_I_COPY_FAIL);
 		return (SVC_COPY_FAILED);
 	}
+
 	swprintf(TARGET, MAX_PATH, L"%ls\\INWAY.exe", DIR);
 	EXE_PATH(EXE);
 	STOP_USER_SERVER();
@@ -1002,19 +1052,21 @@ int
 	free(DIR_TEXT);
 	CreateDirectoryW(DIR, NULL);
 	COPIED = (lstrcmpiW(EXE, TARGET) == 0);
+
 	for (I = 0; I < 20 && !COPIED; ++I)
 	{
 		COPIED = (CopyFileW(EXE, TARGET, FALSE) != 0);
+
 		if (!COPIED)
-		{
 			Sleep(250);
-		}
 	}
+
 	if (!COPIED)
 	{
 		SAY_LANG("{r}", STR_I_COPY_FAIL);
 		return (SVC_COPY_FAILED);
 	}
+
 	SAY_LANG("", STR_I_USER_SETUP);
 	swprintf(
 		COMMAND,
@@ -1024,12 +1076,25 @@ int
 		CODE,
 		NO_UPDATE ? L" -noupdate" : L""
 	);
-	if (RegCreateKeyExW(HKEY_CURRENT_USER, USER_RUN_KEY, 0, NULL, 0,
-		KEY_SET_VALUE, NULL, &KEY, NULL) != ERROR_SUCCESS)
+
+	if (
+		RegCreateKeyExW(
+			HKEY_CURRENT_USER,
+			USER_RUN_KEY,
+			0,
+			NULL,
+			0,
+			KEY_SET_VALUE,
+			NULL,
+			&KEY,
+			NULL
+		) != ERROR_SUCCESS
+	)
 	{
 		SAY_LANG("{r}", STR_I_USER_FAIL);
 		return (SVC_CREATE_FAILED);
 	}
+
 	I = RegSetValueExW(
 		KEY,
 		USER_VALUE,
@@ -1039,21 +1104,37 @@ int
 		(DWORD)((lstrlenW(COMMAND) + 1) * sizeof(WCHAR))
 	);
 	RegCloseKey(KEY);
+
 	if (I != ERROR_SUCCESS)
 	{
 		SAY_LANG("{r}", STR_I_USER_FAIL);
 		return (SVC_CREATE_FAILED);
 	}
+
 	/* AND START IT NOW, WITHOUT A WINDOW */
 	lstrcatW(COMMAND, L" -hidden");
 	memset(&SI, 0, sizeof(SI));
 	SI.cb = sizeof(SI);
-	if (!CreateProcessW(NULL, COMMAND, NULL, NULL, FALSE, CREATE_NO_WINDOW,
-		NULL, DIR, &SI, &PI))
+
+	if (
+		!CreateProcessW(
+			NULL,
+			COMMAND,
+			NULL,
+			NULL,
+			FALSE,
+			CREATE_NO_WINDOW,
+			NULL,
+			DIR,
+			&SI,
+			&PI
+		)
+	)
 	{
 		SAY_LANG("{r}", STR_I_NOT_STARTED);
 		return (SVC_NOT_STARTED);
 	}
+
 	CloseHandle(PI.hThread);
 	CloseHandle(PI.hProcess);
 	return (SVC_DONE_USER);
@@ -1072,31 +1153,41 @@ int
 
 	USER_COMMAND(COMMAND, MAX_PATH + 64);
 	FOUND = STOP_USER_SERVER() || COMMAND[0];
+
 	if (USER_DIR(DIR))
 	{
 		swprintf(TARGET, MAX_PATH, L"%ls\\INWAY.exe", DIR);
 		FOUND = FOUND || GetFileAttributesW(TARGET) != INVALID_FILE_ATTRIBUTES;
 	}
+
 	if (!FOUND)
-	{
 		return (0);
-	}
-	if (RegOpenKeyExW(HKEY_CURRENT_USER, USER_RUN_KEY, 0, KEY_SET_VALUE,
-		&KEY) == ERROR_SUCCESS)
+
+	if (
+		RegOpenKeyExW(
+			HKEY_CURRENT_USER,
+			USER_RUN_KEY,
+			0,
+			KEY_SET_VALUE,
+			&KEY
+		) == ERROR_SUCCESS
+	)
 	{
 		RegDeleteValueW(KEY, USER_VALUE);
 		RegCloseKey(KEY);
 	}
+
 	if (USER_DIR(DIR))
 	{
 		swprintf(TARGET, MAX_PATH, L"%ls\\INWAY.exe", DIR);
+
 		for (I = 0; I < 20 && !DeleteFileW(TARGET) &&
 			GetLastError() != ERROR_FILE_NOT_FOUND; ++I)
-		{
 			Sleep(250); /* IT MAY STILL BE CLOSING */
-		}
+
 		RemoveDirectoryW(DIR);
 	}
+
 	SAY_LANG("", STR_I_USER_REMOVED);
 	return (1);
 }
@@ -1109,38 +1200,37 @@ int
 	HANDLE	T;
 
 	STOP = CreateEventW(NULL, TRUE, FALSE, SVC_USER_EVENT);
+
 	if (!STOP || GetLastError() == ERROR_ALREADY_EXISTS)
-	{
 		return (0); /* ONE IS ALREADY RUNNING */
-	}
+
 	G_BACKGROUND = 1;
 	G_AUTO_UPDATE = !NO_UPDATE;
 	G_CODE = atoi(CODE);
 	G_MY_IP = PICK_LOCAL_IP();
+
 	if (!NO_UPDATE)
-	{
 		UPDATE_CHECK(); /* ENDS THIS PROCESS WHEN A NEWER ONE TAKES OVER */
-	}
+
 	while ((G_LISTEN = OPEN_LISTENER()) == INVALID_SOCKET)
 	{
 		if (WaitForSingleObject(STOP, 2000) == WAIT_OBJECT_0)
-		{
 			return (0);
-		}
 	}
+
 	T = CreateThread(NULL, 0, HOST_THREAD, NULL, 0, NULL);
+
 	if (T)
-	{
 		CloseHandle(T);
-	}
+
 	if (!NO_UPDATE)
 	{
 		T = CreateThread(NULL, 0, UPDATE_USER_THREAD, STOP, 0, NULL);
+
 		if (T)
-		{
 			CloseHandle(T);
-		}
 	}
+
 	WaitForSingleObject(STOP, INFINITE);
 	return (0);
 }
@@ -1164,17 +1254,15 @@ static void
 	TOKEN_PRIVILEGES	TP;
 	HANDLE				TOKEN;
 
-	if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES,
-		&TOKEN))
-	{
+	if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &TOKEN))
 		return ;
-	}
+
 	TP.PrivilegeCount = 1;
 	TP.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+
 	if (LookupPrivilegeValueW(NULL, NAME, &TP.Privileges[0].Luid))
-	{
 		AdjustTokenPrivileges(TOKEN, FALSE, &TP, sizeof(TP), NULL, NULL);
-	}
+
 	CloseHandle(TOKEN);
 }
 
@@ -1185,13 +1273,13 @@ static HANDLE
 	STARTUPINFOW		SI;
 	PROCESS_INFORMATION	PI;
 	WCHAR				EXE[MAX_PATH];
-	WCHAR				COMMAND[MAX_PATH + 64];
+	WCHAR				COMMAND[MAX_PATH + 160];
 
 	EXE_PATH(EXE);
 	swprintf(
 		COMMAND,
-		MAX_PATH + 64,
-		L"\"%ls\" -notice %hs -lang %hs",
+		MAX_PATH + 160,
+		L"\"%ls\" -notice \"%hs\" -lang %hs",
 		EXE,
 		WHO,
 		LANG_NAME()
@@ -1199,17 +1287,29 @@ static HANDLE
 	memset(&SI, 0, sizeof(SI));
 	SI.cb = sizeof(SI);
 	memset(&PI, 0, sizeof(PI));
-	if (!CreateProcessW(NULL, COMMAND, NULL, NULL, FALSE, CREATE_NO_WINDOW,
-		NULL, NULL, &SI, &PI))
-	{
+
+	if (
+		!CreateProcessW(
+			NULL,
+			COMMAND,
+			NULL,
+			NULL,
+			FALSE,
+			CREATE_NO_WINDOW,
+			NULL,
+			NULL,
+			&SI,
+			&PI
+		)
+	)
 		return (NULL);
-	}
+
 	CloseHandle(PI.hThread);
 	return (PI.hProcess);
 }
 
 /*
-# "INWAY.EXE -<MODE> 2.253" (AND "-TO 2.98" WHEN TO IS GIVEN) AS THE PERSON
+# INWAY.EXE -<MODE> "2.253 - LAPTOP" (-TO "2.98" WHEN TO IS GIVEN) AS THE PERSON
 # SIGNED IN TO THIS SESSION, ON THEIR DESKTOP. NULL WHEN NOBODY IS SIGNED IN.
 # ONLY THE FULL SERVER CAN DO IT.
 */
@@ -1231,81 +1331,111 @@ static HANDLE
 	LPVOID				ENV;
 	DWORD				SESSION;
 	WCHAR				EXE[MAX_PATH];
-	WCHAR				COMMAND[MAX_PATH + 160];
+	WCHAR				COMMAND[MAX_PATH + 256];
 
 	PROCESS = NULL;
 	WTS = LoadLibraryW(L"wtsapi32.dll");
 	USERENV = LoadLibraryW(L"userenv.dll");
-	USER_TOKEN = WTS ? (T_USER_TOKEN)(void *)GetProcAddress(
-		WTS,
-		"WTSQueryUserToken"
-	) : NULL;
-	MAKE_ENV = USERENV ? (T_MAKE_ENV)(void *)GetProcAddress(
-		USERENV,
-		"CreateEnvironmentBlock"
-	) : NULL;
-	FREE_ENV = USERENV ? (T_FREE_ENV)(void *)GetProcAddress(
-		USERENV,
-		"DestroyEnvironmentBlock"
-	) : NULL;
+
+	if (WTS)
+		USER_TOKEN = (T_USER_TOKEN)(void *)GetProcAddress(
+			WTS,
+			"WTSQueryUserToken"
+		);
+	else
+		USER_TOKEN = NULL;
+
+	if (USERENV)
+		MAKE_ENV = (T_MAKE_ENV)(void *)GetProcAddress(
+			USERENV,
+			"CreateEnvironmentBlock"
+		);
+	else
+		MAKE_ENV = NULL;
+
+	if (USERENV)
+		FREE_ENV = (T_FREE_ENV)(void *)GetProcAddress(
+			USERENV,
+			"DestroyEnvironmentBlock"
+		);
+	else
+		FREE_ENV = NULL;
+
 	ENABLE_PRIVILEGE(L"SeTcbPrivilege");
 	ENABLE_PRIVILEGE(L"SeAssignPrimaryTokenPrivilege");
 	ENABLE_PRIVILEGE(L"SeIncreaseQuotaPrivilege");
 	TOKEN = NULL;
-	if (USER_TOKEN && ProcessIdToSessionId(GetCurrentProcessId(), &SESSION) &&
-		USER_TOKEN(SESSION, &TOKEN))
+
+	if (
+		USER_TOKEN &&
+		ProcessIdToSessionId(GetCurrentProcessId(), &SESSION) &&
+		USER_TOKEN(SESSION, &TOKEN)
+	)
 	{
 		ENV = NULL;
+
 		if (MAKE_ENV && !MAKE_ENV(&ENV, TOKEN, FALSE))
-		{
 			ENV = NULL;
-		}
+
 		EXE_PATH(EXE);
-		swprintf(
-			COMMAND,
-			MAX_PATH + 160,
-			L"\"%ls\" -%hs %hs%hs%hs",
-			EXE,
-			MODE,
-			WHO,
-			TO ? " -to " : "",
-			TO ? TO : ""
-		);
+
+		if (TO)
+			swprintf(
+				COMMAND,
+				MAX_PATH + 256,
+				L"\"%ls\" -%hs \"%hs\" -to \"%hs\"",
+				EXE,
+				MODE,
+				WHO,
+				TO
+			);
+		else
+			swprintf(
+				COMMAND,
+				MAX_PATH + 256,
+				L"\"%ls\" -%hs \"%hs\"",
+				EXE,
+				MODE,
+				WHO
+			);
+
 		memset(&SI, 0, sizeof(SI));
 		SI.cb = sizeof(SI);
 		SI.lpDesktop = L"winsta0\\default";
 		memset(&PI, 0, sizeof(PI));
-		if (CreateProcessAsUserW(
-			TOKEN,
-			NULL,
-			COMMAND,
-			NULL,
-			NULL,
-			FALSE,
-			CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
-			ENV,
-			NULL,
-			&SI,
-			&PI
-		))
+
+		if (
+			CreateProcessAsUserW(
+				TOKEN,
+				NULL,
+				COMMAND,
+				NULL,
+				NULL,
+				FALSE,
+				CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
+				ENV,
+				NULL,
+				&SI,
+				&PI
+			)
+		)
 		{
 			CloseHandle(PI.hThread);
 			PROCESS = PI.hProcess;
 		}
+
 		if (ENV && FREE_ENV)
-		{
 			FREE_ENV(ENV);
-		}
+
 		CloseHandle(TOKEN);
 	}
+
 	if (WTS)
-	{
 		FreeLibrary(WTS);
-	}
+
 	if (USERENV)
-	{
 		FreeLibrary(USERENV);
-	}
+
 	return (PROCESS);
 }
 
@@ -1318,9 +1448,8 @@ HANDLE
 	SERVICE_NOTICE_START(const char *WHO)
 {
 	if (!G_WORKER)
-	{
 		return (NOTICE_AS_ME(WHO));
-	}
+
 	return (START_AS_SIGNED_IN("notice", WHO, NULL));
 }
 
@@ -1338,9 +1467,8 @@ static int
 	const HDESK	INPUT = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
 
 	if (!INPUT)
-	{
 		return (1);
-	}
+
 	memset(NAME, 0, sizeof(NAME));
 	N = 0;
 	GetUserObjectInformationA(INPUT, UOI_NAME, NAME, sizeof(NAME) - 1, &N);
@@ -1365,19 +1493,18 @@ int
 	DWORD	CODE;
 
 	if (SCREEN_LOCKED())
-	{
 		return (ASK_NOBODY);
-	}
+
 	if (!G_WORKER)
-	{
 		return (HTMLUI_ASK(S, WHO, TO));
-	}
+
 	PROCESS = START_AS_SIGNED_IN("ask", WHO, TO);
+
 	if (!PROCESS)
-	{
 		return (ASK_NOBODY);
-	}
+
 	START = GetTickCount();
+
 	while (WaitForSingleObject(PROCESS, 250) == WAIT_TIMEOUT)
 	{
 		if (HTMLUI_PEER_GONE(S))
@@ -1385,12 +1512,14 @@ int
 			SERVICE_NOTICE_STOP(PROCESS); /* CLOSES IT AND THE HANDLE */
 			return (-1);
 		}
+
 		if (GetTickCount() - START > (DWORD)(INWAY_ASK_SECONDS + 15) * 1000)
 		{
 			SERVICE_NOTICE_STOP(PROCESS);
 			return (0);
 		}
 	}
+
 	CODE = 0;
 	GetExitCodeProcess(PROCESS, &CODE);
 	CloseHandle(PROCESS);
@@ -1404,10 +1533,10 @@ static BOOL CALLBACK
 
 	OWNER = 0;
 	GetWindowThreadProcessId(WINDOW, &OWNER);
+
 	if (OWNER == (DWORD)PID)
-	{
 		PostMessageW(WINDOW, WM_CLOSE, 0, 0);
-	}
+
 	return (TRUE);
 }
 
@@ -1429,9 +1558,8 @@ void
 	HANDLE	T;
 
 	if (!PROCESS)
-	{
 		return ;
-	}
+
 	T = CreateThread(
 		NULL,
 		0,
@@ -1440,15 +1568,16 @@ void
 		0,
 		NULL
 	);
+
 	if (T)
 	{
 		WaitForSingleObject(T, 2000);
 		CloseHandle(T);
 	}
+
 	if (WaitForSingleObject(PROCESS, 3000) == WAIT_TIMEOUT)
-	{
 		TerminateProcess(PROCESS, 0);
-	}
+
 	CloseHandle(PROCESS);
 }
 /*   /\   #==========================================================#   /\   */
@@ -1471,12 +1600,15 @@ static void
 
 	USER_COMMAND(COMMAND, MAX_PATH + 64);
 	P = wcsstr(COMMAND, L" -p ");
+
 	if (!G_SVC_CODE[0] && P && lstrlenW(P + 4) >= 6)
 	{
 		WideCharToMultiByte(CP_UTF8, 0, P + 4, 6, G_SVC_CODE, 7, NULL, NULL);
 		G_SVC_CODE[6] = '\0';
 	}
+
 	EVENT = OpenEventW(SYNCHRONIZE, FALSE, SVC_USER_EVENT);
+
 	if (EVENT)
 	{
 		CloseHandle(EVENT);
@@ -1498,29 +1630,37 @@ void
 	G_SVC_RUNNING = 0;
 	G_SVC_CODE[0] = '\0';
 	M = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+
 	if (!M)
 	{
 		READ_USER_INFO();
 		return ;
 	}
+
 	S = OpenServiceW(
 		M,
 		SVC_NAME,
 		SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG
 	);
+
 	if (S)
 	{
 		if (QueryServiceStatus(S, &ST))
-		{
 			G_SVC_RUNNING = (ST.dwCurrentState == SERVICE_RUNNING ||
 				ST.dwCurrentState == SERVICE_START_PENDING);
-		}
+
 		NEED = 0;
 		QueryServiceConfigW(S, NULL, 0, &NEED);
-		CONFIG = NEED ? (QUERY_SERVICE_CONFIGW *)malloc(NEED) : NULL;
+
+		if (NEED)
+			CONFIG = (QUERY_SERVICE_CONFIGW *)malloc(NEED);
+		else
+			CONFIG = NULL;
+
 		if (CONFIG && QueryServiceConfigW(S, CONFIG, NEED, &NEED))
 		{
 			P = wcsstr(CONFIG->lpBinaryPathName, L" -p ");
+
 			if (P)
 			{
 				WideCharToMultiByte(
@@ -1536,14 +1676,15 @@ void
 				G_SVC_CODE[6] = '\0';
 			}
 		}
+
 		free(CONFIG);
 		CloseServiceHandle(S);
 	}
+
 	CloseServiceHandle(M);
+
 	if (!G_SVC_RUNNING)
-	{
 		READ_USER_INFO();
-	}
 }
 
 int
@@ -1555,14 +1696,15 @@ int
 	int				RESULT;
 
 	RESULT = 0;
+
 	if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &TOKEN))
 	{
 		if (GetTokenInformation(TOKEN, TokenElevation, &E, sizeof(E), &N))
-		{
 			RESULT = (E.TokenIsElevated != 0);
-		}
+
 		CloseHandle(TOKEN);
 	}
+
 	return (RESULT);
 }
 
@@ -1587,23 +1729,31 @@ int
 	SEI.lpFile = EXE;
 	SEI.lpParameters = WIDE;
 	SEI.nShow = SW_HIDE;
+
 	if (!ShellExecuteExW(&SEI))
 	{
 		CODE = GetLastError();
 		free(WIDE);
-		return (CODE == ERROR_CANCELLED ? SVC_DECLINED : SVC_NO_PERMISSION);
+
+		if (CODE == ERROR_CANCELLED)
+			return (SVC_DECLINED);
+		else
+			return (SVC_NO_PERMISSION);
 	}
+
 	free(WIDE);
 	CODE = SVC_DONE;
+
 	if (SEI.hProcess)
 	{
 		WaitForSingleObject(SEI.hProcess, INFINITE);
+
 		if (!GetExitCodeProcess(SEI.hProcess, &CODE))
-		{
 			CODE = SVC_DONE;
-		}
+
 		CloseHandle(SEI.hProcess);
 	}
+
 	return ((int)CODE);
 }
 /*   /\   #==========================================================#   /\   */
@@ -1637,45 +1787,52 @@ int
 	EXE_PATH(EXE);
 	SERVICE_UNINSTALL_USER(); /* THE FULL SERVER TAKES ITS PLACE */
 	M = OpenSCManagerW(NULL, NULL, SC_MANAGER_ALL_ACCESS);
+
 	if (!M)
 	{
 		SAY_LANG("{r}", STR_I_NO_SCM);
 		return (SVC_NO_SCM);
 	}
+
 	S = OpenServiceW(M, SVC_NAME, SERVICE_ALL_ACCESS);
+
 	if (S)
 	{
 		SAY_LANG("", STR_I_STOPPING_OLD);
 		STOP_SERVICE(S);
 	}
+
 	DIR_TEXT = WIDE_TO_UTF8(DIR);
 	SAY("  ");
 	SAYF(LANG(STR_I_COPYING), DIR_TEXT ? DIR_TEXT : "");
 	SAY("\n");
 	free(DIR_TEXT);
 	CreateDirectoryW(DIR, NULL);
+
 	if (lstrcmpiW(EXE, TARGET) != 0)
 	{
 		COPIED = 0;
+
 		for (I = 0; I < 20 && !COPIED; ++I)
 		{
 			COPIED = (CopyFileW(EXE, TARGET, FALSE) != 0);
+
 			if (!COPIED)
-			{
 				Sleep(250);
-			}
 		}
+
 		if (!COPIED)
 		{
 			SAY_LANG("{r}", STR_I_COPY_FAIL);
+
 			if (S)
-			{
 				CloseServiceHandle(S);
-			}
+
 			CloseServiceHandle(M);
 			return (SVC_COPY_FAILED);
 		}
 	}
+
 	SAY_LANG("", STR_I_SETUP);
 	swprintf(
 		BIN,
@@ -1685,8 +1842,8 @@ int
 		CODE,
 		NO_UPDATE ? L" -noupdate" : L""
 	);
+
 	if (S)
-	{
 		ChangeServiceConfigW(
 			S,
 			SERVICE_WIN32_OWN_PROCESS,
@@ -1700,9 +1857,7 @@ int
 			NULL,
 			SVC_SHOW
 		);
-	}
 	else
-	{
 		S = CreateServiceW(
 			M,
 			SVC_NAME,
@@ -1718,7 +1873,7 @@ int
 			NULL,
 			NULL
 		);
-	}
+
 	if (!S)
 	{
 		ERROR_CODE = GetLastError();
@@ -1728,14 +1883,17 @@ int
 		CloseServiceHandle(M);
 		return (SVC_CREATE_FAILED | (int)((ERROR_CODE & 0XFFFF) << 8));
 	}
+
 	DESCRIPTION.lpDescription = L"Shares this screen with INWAY on the local "
 		L"network, also on the lock screen. Remove with: INWAY.exe -uninstall";
 	ChangeServiceConfig2W(S, SERVICE_CONFIG_DESCRIPTION, &DESCRIPTION);
+
 	for (I = 0; I < 3; ++I) /* IT CRASHED? START IT AGAIN */
 	{
 		ACTIONS[I].Type = SC_ACTION_RESTART;
 		ACTIONS[I].Delay = 5000;
 	}
+
 	memset(&FAILURE, 0, sizeof(FAILURE));
 	FAILURE.dwResetPeriod = 86400;
 	FAILURE.cActions = 3;
@@ -1759,11 +1917,13 @@ int
 		GetLastError() == ERROR_SERVICE_ALREADY_RUNNING;
 	CloseServiceHandle(S);
 	CloseServiceHandle(M);
+
 	if (!STARTED)
 	{
 		SAY_LANG("{r}", STR_I_NOT_STARTED);
 		return (SVC_NOT_STARTED);
 	}
+
 	return (SVC_DONE);
 }
 
@@ -1783,12 +1943,15 @@ static int
 	WCHAR		TARGET[MAX_PATH];
 
 	M = OpenSCManagerW(NULL, NULL, SC_MANAGER_ALL_ACCESS);
+
 	if (!M)
 	{
 		SAY_LANG("{r}", STR_I_NO_SCM);
 		return (SVC_NO_SCM);
 	}
+
 	S = OpenServiceW(M, NAME, SERVICE_ALL_ACCESS);
+
 	if (S)
 	{
 		SAY_LANG("", STR_I_STOPPING);
@@ -1797,9 +1960,8 @@ static int
 		CloseServiceHandle(S);
 	}
 	else
-	{
 		SAY_LANG("{d}", NOT_FOUND);
-	}
+
 	CloseServiceHandle(M);
 	FIREWALL_DELETE(RULE);
 	INSTALL_DIR(FOLDER, DIR);
@@ -1821,10 +1983,10 @@ int
 		L"INWAY.exe",
 		STR_I_NOT_INSTALLED
 	);
+
 	if (RESULT == SVC_DONE)
-	{
 		FIREWALL_DELETE(FW_NAME_RULE); /* THE SERVICE ADDED IT ITSELF */
-	}
+
 	return (RESULT);
 }
 
@@ -1860,31 +2022,38 @@ int
 	GetModuleFileNameW(NULL, SELF, MAX_PATH);
 	lstrcpynW(TARGET, SELF, MAX_PATH);
 	SLASH = wcsrchr(TARGET, L'\\');
+
 	if (!SLASH)
-	{
 		return (1);
-	}
+
 	lstrcpyW(SLASH + 1, L"INWAY.exe");
 	M = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
-	S = M ? OpenServiceW(
-		M,
-		SVC_NAME,
-		SERVICE_STOP | SERVICE_START | SERVICE_QUERY_STATUS
-	) : NULL;
+
+	if (M)
+		S = OpenServiceW(
+			M,
+			SVC_NAME,
+			SERVICE_STOP | SERVICE_START | SERVICE_QUERY_STATUS
+		);
+	else
+		S = NULL;
+
 	if (!S)
 	{
 		UPDATE_LOG(
 			"swap: could not open the service (error %lu)",
 			GetLastError()
 		);
+
 		if (M)
-		{
 			CloseServiceHandle(M);
-		}
+
 		return (1);
 	}
+
 	STOP_SERVICE(S);
 	MOVED = 0;
+
 	for (I = 0; I < 40 && !MOVED; ++I) /* THE HELPER MAY STILL BE CLOSING */
 	{
 		MOVED = MoveFileExW(
@@ -1892,19 +2061,21 @@ int
 			TARGET,
 			MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH
 		);
+
 		if (!MOVED)
-		{
 			Sleep(250);
-		}
 	}
+
 	StartServiceW(S, 0, NULL);
 	CloseServiceHandle(S);
 	CloseServiceHandle(M);
+
 	if (MOVED)
 	{
 		UPDATE_LOG("updated (version %s)", INWAY_VERSION_TEXT);
 		return (0);
 	}
+
 	UPDATE_LOG(
 		"swap failed (error %lu), keeping the old version",
 		GetLastError()

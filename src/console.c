@@ -136,37 +136,38 @@ void
 	CONSOLE_SCREEN_BUFFER_INFO	INFO;
 
 	OUTPUT = GetStdHandle(STD_OUTPUT_HANDLE);
+
 	if (GetConsoleMode(OUTPUT, &MODE))
 	{
-		if (SetConsoleMode(
-			OUTPUT,
-			MODE | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING
-		))
-		{
+		if (
+			SetConsoleMode(
+				OUTPUT,
+				MODE | ENABLE_PROCESSED_OUTPUT |
+				ENABLE_VIRTUAL_TERMINAL_PROCESSING
+			)
+		)
 			G_VT = 1;
-		}
 		else
 		{
 			G__OLD_CONSOLE__ = 1;
+
 			if (GetConsoleScreenBufferInfo(OUTPUT, &INFO))
-			{
 				G__PLAIN__ = INFO.wAttributes;
-			}
 		}
 	}
+
 	if (!G__OLD_CONSOLE__)
-	{
 		SetConsoleOutputCP(CP_UTF8); /* TURKISH LETTERS */
-	}
+
 	/* A STRAY CLICK MUST NOT FREEZE THE WINDOW IN "SELECT" MODE */
 	IN_HANDLE = GetStdHandle(STD_INPUT_HANDLE);
+
 	if (GetConsoleMode(IN_HANDLE, &MODE))
-	{
 		SetConsoleMode(
 			IN_HANDLE,
 			(MODE & ~ENABLE_QUICK_EDIT_MODE) | ENABLE_EXTENDED_FLAGS
 		);
-	}
+
 	SetConsoleTitleW(L"INWAY");
 }
 
@@ -178,16 +179,35 @@ static const char
 {
 	switch (KEY)
 	{
-		case ('c'): return ("\x1B[96m");
-		case ('y'): return ("\x1B[1;93m");
-		case ('Y'): return ("\x1B[33m");
-		case ('g'): return ("\x1B[92m");
-		case ('G'): return ("\x1B[32m");
-		case ('r'): return ("\x1B[1;91m");
-		case ('w'): return ("\x1B[1;97m");
-		case ('d'): return ("\x1B[90m");
-		case ('0'): return ("\x1B[0m");
+		case ('c'):
+		{}
+		return ("\x1B[96m");
+		case ('y'):
+		{}
+		return ("\x1B[1;93m");
+		case ('Y'):
+		{}
+		return ("\x1B[33m");
+		case ('g'):
+		{}
+		return ("\x1B[92m");
+		case ('G'):
+		{}
+		return ("\x1B[32m");
+		case ('r'):
+		{}
+		return ("\x1B[1;91m");
+		case ('w'):
+		{}
+		return ("\x1B[1;97m");
+		case ('d'):
+		{}
+		return ("\x1B[90m");
+		case ('0'):
+		{}
+		return ("\x1B[0m");
 	}
+
 	return (NULL);
 }
 
@@ -198,17 +218,35 @@ static WORD
 	WORD	BACK;
 
 	BACK = G__PLAIN__ & 0XF0;
+
 	switch (KEY)
 	{
-		case ('c'): return (BACK | 0X0B); /* BRIGHT CYAN */
-		case ('y'): return (BACK | 0X0E); /* BRIGHT YELLOW */
-		case ('Y'): return (BACK | 0X06); /* YELLOW */
-		case ('g'): return (BACK | 0X0A); /* BRIGHT GREEN */
-		case ('G'): return (BACK | 0X02); /* GREEN */
-		case ('r'): return (BACK | 0X0C); /* BRIGHT RED */
-		case ('w'): return (BACK | 0X0F); /* BRIGHT WHITE */
-		case ('d'): return (BACK | 0X08); /* GREY */
+		case ('c'):
+		{}
+		return (BACK | 0X0B); /* BRIGHT CYAN */
+		case ('y'):
+		{}
+		return (BACK | 0X0E); /* BRIGHT YELLOW */
+		case ('Y'):
+		{}
+		return (BACK | 0X06); /* YELLOW */
+		case ('g'):
+		{}
+		return (BACK | 0X0A); /* BRIGHT GREEN */
+		case ('G'):
+		{}
+		return (BACK | 0X02); /* GREEN */
+		case ('r'):
+		{}
+		return (BACK | 0X0C); /* BRIGHT RED */
+		case ('w'):
+		{}
+		return (BACK | 0X0F); /* BRIGHT WHITE */
+		case ('d'):
+		{}
+		return (BACK | 0X08); /* GREY */
 	}
+
 	return (G__PLAIN__);
 }
 
@@ -227,21 +265,24 @@ static void
 
 	P = MARKUP;
 	START = P;
+
 	while (*P)
 	{
 		if (IS_MARK(P))
 		{
 			TEXT_ADDN(OUTPUT, START, (size_t)(P - START));
+
 			if (COLOURS)
-			{
 				TEXT_ADD(OUTPUT, COLOUR_CODE(P[1]));
-			}
+
 			P += 3;
 			START = P;
 			continue ;
 		}
+
 		++P;
 	}
+
 	TEXT_ADDN(OUTPUT, START, (size_t)(P - START));
 }
 
@@ -253,6 +294,7 @@ int
 
 	COUNT = 0;
 	P = MARKUP;
+
 	while (*P)
 	{
 		if (IS_MARK(P))
@@ -260,12 +302,13 @@ int
 			P += 3;
 			continue ;
 		}
+
 		if ((*P & 0XC0) != 0X80) /* ONE PER UTF-8 CHARACTER */
-		{
 			++COUNT;
-		}
+
 		++P;
 	}
+
 	return (COUNT);
 }
 /*   /\   #==========================================================#   /\   */
@@ -280,13 +323,15 @@ static void
 {
 	DWORD	DONE;
 
-	if (!WriteFile(
-		GetStdHandle(STD_OUTPUT_HANDLE),
-		DATA,
-		(DWORD)SIZE,
-		&DONE,
-		NULL
-	))
+	if (
+		!WriteFile(
+			GetStdHandle(STD_OUTPUT_HANDLE),
+			DATA,
+			(DWORD)SIZE,
+			&DONE,
+			NULL
+		)
+	)
 	{
 		fwrite(DATA, 1, SIZE, stdout);
 		fflush(stdout);
@@ -302,15 +347,18 @@ static void
 	DWORD	DONE;
 
 	if (!SIZE)
-	{
 		return ;
-	}
+
 	COUNT = MultiByteToWideChar(CP_UTF8, 0, DATA, (int)SIZE, NULL, 0);
-	WIDE = COUNT > 0 ? (WCHAR *)malloc((size_t)COUNT * sizeof(WCHAR)) : NULL;
+
+	if (COUNT > 0)
+		WIDE = (WCHAR *)malloc((size_t)COUNT * sizeof(WCHAR));
+	else
+		WIDE = NULL;
+
 	if (WIDE && MultiByteToWideChar(CP_UTF8, 0, DATA, (int)SIZE, WIDE, COUNT))
-	{
 		WriteConsoleW(OUTPUT, WIDE, (DWORD)COUNT, &DONE, NULL);
-	}
+
 	free(WIDE);
 }
 
@@ -323,9 +371,8 @@ static void
 	DWORD						DONE;
 
 	if (!GetConsoleScreenBufferInfo(OUTPUT, &INFO))
-	{
 		return ;
-	}
+
 	HOME.X = 0;
 	HOME.Y = 0;
 	CELLS = (DWORD)INFO.dwSize.X * (DWORD)INFO.dwSize.Y;
@@ -345,11 +392,13 @@ static void
 	OUTPUT = GetStdHandle(STD_OUTPUT_HANDLE);
 	P = MARKUP;
 	START = P;
+
 	while (*P)
 	{
 		if (*P == '\f' || IS_MARK(P))
 		{
 			WRITE_WIDE(OUTPUT, START, (size_t)(P - START));
+
 			if (*P == '\f')
 			{
 				CLEAR_OLD_CONSOLE(OUTPUT);
@@ -360,11 +409,14 @@ static void
 				SetConsoleTextAttribute(OUTPUT, COLOUR_ATTRIBUTE(P[1]));
 				P += 3;
 			}
+
 			START = P;
 			continue ;
 		}
+
 		++P;
 	}
+
 	WRITE_WIDE(OUTPUT, START, (size_t)(P - START));
 }
 
@@ -378,11 +430,12 @@ static void
 		WRITE_OLD_CONSOLE(MARKUP);
 		return ;
 	}
+
 	RENDER(&T, MARKUP, G_VT);
+
 	if (T.DATA)
-	{
 		WRITE_RAW(T.DATA, T.LEN);
-	}
+
 	TEXT_FREE(&T);
 }
 
@@ -403,30 +456,31 @@ void
 	va_start(A, FORMAT);
 	TEXT_ADDV(&T, FORMAT, A);
 	va_end(A);
+
 	if (T.DATA)
-	{
 		SAY(T.DATA);
-	}
+
 	TEXT_FREE(&T);
 }
 
 const char
 	*SYM(const char *FANCY, const char *PLAIN)
 {
-	return (G_VT ? FANCY : PLAIN);
+	if (G_VT)
+		return (FANCY);
+	else
+		return (PLAIN);
 }
 
 const char
 	*CLEAR_SCREEN(void)
 {
 	if (G_VT)
-	{
 		return ("\x1B[2J\x1B[3J\x1B[H");
-	}
+
 	if (G__OLD_CONSOLE__)
-	{
 		return ("\f"); /* WRITE_OLD_CONSOLE CLEARS THE WINDOW */
-	}
+
 	return ("\n\n");
 }
 /*   /\   #==========================================================#   /\   */
@@ -446,10 +500,10 @@ void
 	WRITE_MARKUP("\n");
 	WRITE_MARKUP(PROMPT);
 	LeaveCriticalSection(&G_CONSOLE_LOCK);
+
 	if (!fgets(OUTPUT, (int)CAP, stdin))
-	{
 		ExitProcess(0); /* THE WINDOW WAS CLOSED */
-	}
+
 	LEN = strcspn(OUTPUT, "\r\n");
 	OUTPUT[LEN] = '\0';
 	EnterCriticalSection(&G_CONSOLE_LOCK);
@@ -473,11 +527,13 @@ void
 	va_end(A);
 	TEXT_ADD(&T, "\n");
 	EnterCriticalSection(&G_CONSOLE_LOCK);
+
 	if (G__PROMPT__[0])
 	{
 		TEXT_ADD(&T, "\n");
 		TEXT_ADD(&T, G__PROMPT__);
 	}
+
 	WRITE_MARKUP(T.DATA);
 	LeaveCriticalSection(&G_CONSOLE_LOCK);
 	TEXT_FREE(&T);
@@ -493,9 +549,7 @@ static void
 	BOX_REPEAT(struct S_TEXT *OUTPUT, const char *PIECE, int COUNT)
 {
 	while (COUNT-- > 0)
-	{
 		TEXT_ADD(OUTPUT, PIECE);
-	}
 }
 
 /* ONE ROW INSIDE A BOX. ROW MUST ALREADY FIT. */
@@ -551,13 +605,16 @@ static void
 		BOX_ROW(OUTPUT, "", 0, COLOUR, SIDE);
 		return ;
 	}
+
 	CARRY[0] = '\0';
 	P = LINE;
+
 	while (*P)
 	{
 		COUNT = 0;
 		SPACE = NULL;
 		Q = P;
+
 		while (*Q)
 		{
 			if (IS_MARK(Q))
@@ -565,16 +622,16 @@ static void
 				Q += 3;
 				continue ;
 			}
+
 			if ((*Q & 0XC0) != 0X80 && ++COUNT > WIDTH)
-			{
 				break ;
-			}
+
 			if (*Q == ' ')
-			{
 				SPACE = Q;
-			}
+
 			++Q;
 		}
+
 		if (!*Q)
 		{
 			CUT = Q;
@@ -590,10 +647,12 @@ static void
 			CUT = Q;
 			NEXT = Q;
 		}
+
 		ROW.LEN = 0;
 		TEXT_ADD(&ROW, CARRY);
 		TEXT_ADDN(&ROW, P, (size_t)(CUT - P));
 		BOX_ROW(OUTPUT, ROW.DATA, ROW.LEN, COLOUR, SIDE);
+
 		/* REMEMBER THE LAST COLOUR MARK OF THIS ROW FOR THE NEXT ONE */
 		for (Q = P; Q < CUT; ++Q)
 		{
@@ -605,8 +664,10 @@ static void
 				Q += 2;
 			}
 		}
+
 		P = NEXT;
 	}
+
 	TEXT_FREE(&ROW);
 }
 
@@ -628,27 +689,51 @@ void
 	const char	*BR;
 	int			I;
 
-	H = DOUBLE_LINE ? SYM("═", "=") : SYM("─", "-");
-	V = DOUBLE_LINE ? SYM("║", "|") : SYM("│", "|");
-	TL = DOUBLE_LINE ? SYM("╔", "+") : SYM("┌", "+");
-	TR = DOUBLE_LINE ? SYM("╗", "+") : SYM("┐", "+");
-	BL = DOUBLE_LINE ? SYM("╚", "+") : SYM("└", "+");
-	BR = DOUBLE_LINE ? SYM("╝", "+") : SYM("┘", "+");
+	if (DOUBLE_LINE)
+		H = SYM("═", "=");
+	else
+		H = SYM("─", "-");
+
+	if (DOUBLE_LINE)
+		V = SYM("║", "|");
+	else
+		V = SYM("│", "|");
+
+	if (DOUBLE_LINE)
+		TL = SYM("╔", "+");
+	else
+		TL = SYM("┌", "+");
+
+	if (DOUBLE_LINE)
+		TR = SYM("╗", "+");
+	else
+		TR = SYM("┐", "+");
+
+	if (DOUBLE_LINE)
+		BL = SYM("╚", "+");
+	else
+		BL = SYM("└", "+");
+
+	if (DOUBLE_LINE)
+		BR = SYM("╝", "+");
+	else
+		BR = SYM("┘", "+");
+
 	TEXT_ADDF(OUTPUT, "  %s%s", COLOUR, TL);
+
 	if (!TITLE || !*TITLE)
-	{
 		BOX_REPEAT(OUTPUT, H, BOX_INNER);
-	}
 	else
 	{
 		TEXT_ADDF(OUTPUT, "%s {w}%s{0}%s ", H, TITLE, COLOUR);
 		BOX_REPEAT(OUTPUT, H, BOX_INNER - 3 - VISIBLE_LENGTH(TITLE));
 	}
+
 	TEXT_ADDF(OUTPUT, "%s{0}\n", TR);
+
 	for (I = 0; I < COUNT; ++I)
-	{
 		BOX_WRAPPED(OUTPUT, LINES[I], COLOUR, V);
-	}
+
 	TEXT_ADDF(OUTPUT, "  %s%s", COLOUR, BL);
 	BOX_REPEAT(OUTPUT, H, BOX_INNER);
 	TEXT_ADDF(OUTPUT, "%s{0}\n", BR);

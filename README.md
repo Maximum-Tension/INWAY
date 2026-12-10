@@ -13,7 +13,7 @@ I made INWAY for the people around me who never used a PC in their lives. When t
 * **Made for people who never used a PC.** The address is only the last two numbers (`2.253`), the code is split in two (`942 853`), every screen is a coloured box, and it speaks English and Turkish.
 * **Local network only.** No account, no server, no internet needed. The firewall rule I add only lets in PCs from the same network.
 * **Works where others stop.** Installed as a service, it works on the lock screen, the login screen, in Task Manager and in "Do you want to allow this app?" popups, and it can send **`CTRL` + `ALT` + `DEL`**.
-* **Copy here, paste there.** Text, files and folders, both ways, with plain `CTRL` + `C` and `CTRL` + `V`.
+* **Copy here, paste there.** Text, files and folders, both ways, with plain `CTRL` + `C` and `CTRL` + `V`. Files only go over when you paste them, with the normal Windows copy window.
 * **Smooth when it matters.** Moving parts of the screen are sent as JPEG, then sent again sharp a moment after they stop.
 * **Admin rights only where they are needed.** INWAY opens without them. The PC being controlled asks for them when a session starts; the PC that connects never needs them.
 * **Updates itself.** It checks the GitHub releases on start and checks every download with the SHA-256 GitHub gives.
@@ -91,7 +91,7 @@ Open `INWAY.exe`. Sharing starts by itself. The yellow box shows two things:
   └────────────────────────────────────────────┘
 ```
 
-Tell them the **Address** or the **Name**. Then either tell them the **Code** too, or don't, and click **Accept** when the INWAY window pops up on your screen. While someone is connected, a small window in the corner says who it is and has a **Disconnect** button.
+Tell them the **Address** or the **Name**. Then either tell them the **Code** too, or don't, and click **Accept** when the INWAY window pops up on your screen. While someone is connected, a small window in the corner says who it is (`100.80.120.66 - LAPTOP-D746JUV9`) and has a **Disconnect** button, and a yellow arrow with their PC's name shows where their mouse is. When you take your mouse back, the arrow stays where they left theirs.
 
 When someone connects, Windows asks if INWAY may use **admin rights for that session**:
 
@@ -125,7 +125,11 @@ The other screen opens in a new window. Close that window to stop.
 
 Copied text goes over the moment you copy it, and **`CTRL` + `V` on the other PC always waits for it**, also when one INWAY runs inside another. Something copied **before** you connected stays on its PC: copy it again.
 
-Copied files go over right away, into a temp folder on the other PC, and are put on its clipboard when the last byte arrives. Big copies take a moment: wait for the "ready to paste" line before you paste. One copy can be up to 4 GB.
+**Copied files and folders go over when you paste them, not when you copy them.** `CTRL` + `C` only sends the list. `CTRL` + `V` on the other PC starts the download, with the normal Windows copy window: progress bar, time left, **Cancel**. There is no size limit, and it works in both directions.
+
+> **Paste them into a folder or the desktop.** A program that only takes real files (an upload box in a browser, for example) sees nothing on the clipboard: paste into a folder first, then take them from there.
+
+When the other PC has an INWAY older than **20.26.12.09**, files still go the old way: right away, into a temp folder on the other PC, up to 4 GB per copy.
 
 ## Command line
 
@@ -263,7 +267,7 @@ The copy in `C:\Program Files\INWAY` belongs to the background service, and the 
 
 ## Making a release
 
-1. Set the new version in [`src/version.h`](src/version.h). It is the date: `YY.YY.MM.DD`, so 2026/11/17 is `20.26.11.17`.
+1. Set the new version in [`src/version.h`](src/version.h) and in the version details of [`res/inway.rc`](res/inway.rc) (`FILEVERSION`, `PRODUCTVERSION`, `Build`, `BuildDate`, `FileVersion`, `ProductVersion`, in both languages). It is the date: `YY.YY.MM.DD`, so 2026/11/17 is `20.26.11.17`.
 2. Build with `MAKE.bat` and `MAKE32.bat`.
 3. Make a GitHub release. The tag **starts with the date**, anything after it is yours: **`20.26.11.17-Mk1151`**. Attach **`INWAY.exe`** and **`INWAY32.exe`** with exactly those names. A release without `INWAY32.exe` is fine too: the 32-bit copies just stay as they are.
 
@@ -312,11 +316,13 @@ MAKE32.bat
 | ------------------------------------ | ------------------------------------------------------------------------ |
 | [`src/main.c`](src/main.c)           | Command line, main screen, `-c`, `-install`                              |
 | [`src/inway.h`](src/inway.h)         | First include of every file: Windows version, port, protocol             |
-| [`src/version.h`](src/version.h)     | The version, used by the code and the resources                          |
+| [`src/version.h`](src/version.h)     | The version, used by the code                                            |
 | [`src/host.c`](src/host.c)           | Sharing side: screen, mouse, keyboard, code check                        |
 | [`src/viewer.c`](src/viewer.c)       | Controlling side: the remote window, Windows key, `CTRL` + `ALT` + `DEL` |
 | [`src/codec.c`](src/codec.c)         | Lossless tile packer and JPEG through Windows Imaging Component          |
 | [`src/clipboard.c`](src/clipboard.c) | Copy and paste of text, files and folders                                |
+| [`src/vfiles.c`](src/vfiles.c)       | Files that only download when they are pasted (virtual files)            |
+| [`src/cursor.c`](src/cursor.c)       | The yellow arrow with the other PC's name                                |
 | [`src/htmlui.c`](src/htmlui.c)       | The styled popups (MSHTML, like HTA files)                               |
 | [`src/service.c`](src/service.c)     | Service, lock screen, `-install`, `-uninstall`, `-removeold`             |
 | [`src/update.c`](src/update.c)       | GitHub release auto updater                                              |
@@ -324,7 +330,7 @@ MAKE32.bat
 | [`src/console.c`](src/console.c)     | Colours and boxes in the black window                                    |
 | [`src/lang.c`](src/lang.c)           | Every sentence, in English and Turkish                                   |
 | [`src/text.c`](src/text.c)           | Growing text buffer, UTF-8 helpers                                       |
-| [`res/inway.rc`](res/inway.rc)       | Icon, manifest, popups, version details                                  |
+| [`res/inway.rc`](res/inway.rc)       | Icon, manifest, popups, version details (plain text)                     |
 | [`res/accept.htm`](res/accept.htm)   | "2.253 wants to control this PC"                                         |
 | [`res/banner.htm`](res/banner.htm)   | "2.253 is controlling this PC"                                           |
 | [`MAKE.bat`](MAKE.bat)               | Builds `INWAY.exe`                                                       |
@@ -346,7 +352,8 @@ Every sentence is in [`src/lang.c`](src/lang.c), one table per language. To add 
 * **When a lot changes at once** (a window opens, a video plays), the changed rows go as a few JPEG pictures instead, many times smaller. A moment after they stop changing, the same tiles are sent again lossless, so text is always sharp in the end. Up to 60 frames a second while things move.
 * **The viewer** redraws only the part that changed, the fast way while moving and the smooth way once still.
 * **Mouse, keys and clipboard** go the other way on the same connection. Everything is a small message: a type, a size, the data.
-* **Copied files** are streamed as name, size and bytes. Names that try to leave the temp folder (`..`, `C:`, `\`) are refused.
+* **Copied files** go as a list first: every file and folder with its size and its path inside the copy. The other PC puts them on its clipboard as **virtual files**, the same way a ZIP folder does. When Explorer pastes them, it reads them through INWAY, and INWAY asks for 4 MB at a time, always 8 MB ahead. Paths that try to leave the folder they are pasted in (`..`, `C:`, `\`) are refused.
+* **The PC name** of the viewer comes right behind its code, so the other side can show `100.80.120.66 - LAPTOP-D746JUV9` instead of only the address.
 * **Through another PC**, the viewer sends "pass me on to `2.253`" instead of a code. After its own code or Accept, that PC connects to `2.253` and from then on only copies the bytes both ways.
 
 ---
@@ -356,7 +363,8 @@ Every sentence is in [`src/lang.c`](src/lang.c), one table per language. To add 
 > **INWAY is for a network you trust.**
 
 * **The connection is not encrypted.** Someone who can watch the traffic on your network can see the screen and the keys, also a password typed on the lock screen. Use it at home or in your office, not on a public network.
-* **Who gets in:** only someone with the code, or someone you click **Accept** for. A wrong code costs 2 seconds, 5 in a row cost 30 seconds.
+* **Who gets in:** only someone with the code, or someone you click **Accept** for. Every wrong code costs 2 seconds, and one address tries one code at a time.
+* **Too many wrong codes ban that address.** Every 5th wrong code in a row: **10 seconds**, then **30 seconds**, **5 minutes**, **10 minutes**, **20 minutes**, and after that twice as long every time (40 minutes, 80 minutes ...), at most a day. They see how long they still have to wait. While banned, that address can't even ask for **Accept**. The right code, or a day without a wrong one, forgets it.
 * **Going through a PC** needs that PC's code or Accept first, and only reaches PCs on its local network. The PC behind it still asks for its own code or Accept.
 * **The firewall rule** made by `-install` only accepts PCs from the local network. The service also opens UDP `50506` for the local network only, so other INWAYs can find the PC by its name. It answers nothing but its own name.
 * **A server's code** is stored in its service settings, so an admin of that PC can read it. The normal-rights server keeps it in the sign-in list of that account.

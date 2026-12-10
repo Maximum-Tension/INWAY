@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/11/24 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/09 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -215,6 +215,7 @@ static const char	*const G__EN__[STR__COUNT] =
 	[STR_C_TOO_BIG] = "Those files are over 4 GB, too big to copy to %s.",
 	[STR_C_CANT_READ] =
 		"Files were copied, but INWAY could not read them to send to %s.",
+	[STR_C_PASTING] = "%s is pasting the files you copied ...",
 	[STR_N_ADMIN_ASK] =
 		"Windows asks now if %s may use admin rights. Yes: full control. "
 		"No: normal rights.",
@@ -230,7 +231,16 @@ static const char	*const G__EN__[STR__COUNT] =
 	[STR_LOOKING] = "Looking for %s on this network ...",
 	[STR_NO_SUCH_NAME] =
 		"No PC called %s was found on this network. Check that INWAY is "
-		"running on it, or try its Address."
+		"running on it, or try its Address.",
+	[STR_N_BANNED] =
+		"%s typed too many wrong codes: no more tries for a while.",
+	[STR_R_BANNED_T] = "PLEASE WAIT",
+	[STR_R_BANNED] = "Too many wrong codes were typed for %s.",
+	[STR_R_BANNED_WAIT] = "You can try again in %s.",
+	[STR_BANNED_RETRY] = "Too many wrong codes. Try again in %s.",
+	[STR_TIME_H] = "%u h",
+	[STR_TIME_M] = "%u min",
+	[STR_TIME_S] = "%u sec"
 };
 /*   /\   #==========================================================#   /\   */
 /*  //\\  |                         ENGLISH                          |  //\\  */
@@ -421,6 +431,7 @@ static const char	*const G__TR__[STR__COUNT] =
 	[STR_C_CANT_READ] =
 		"Dosyalar kopyalandı ama INWAY onları %s tarafına göndermek için "
 		"okuyamadı.",
+	[STR_C_PASTING] = "%s kopyaladığınız dosyaları yapıştırıyor ...",
 	[STR_N_ADMIN_ASK] =
 		"Windows şimdi %s için yönetici izni soruyor. Evet: tam kontrol. "
 		"Hayır: normal yetki.",
@@ -436,7 +447,16 @@ static const char	*const G__TR__[STR__COUNT] =
 	[STR_LOOKING] = "%s bu ağda aranıyor ...",
 	[STR_NO_SUCH_NAME] =
 		"Bu ağda %s adında bir bilgisayar bulunamadı. Orada INWAY'in "
-		"çalıştığından emin olun ya da Adresini deneyin."
+		"çalıştığından emin olun ya da Adresini deneyin.",
+	[STR_N_BANNED] =
+		"%s çok fazla yanlış kod girdi: bir süre deneyemeyecek.",
+	[STR_R_BANNED_T] = "LÜTFEN BEKLEYİN",
+	[STR_R_BANNED] = "%s için çok fazla yanlış kod girildi.",
+	[STR_R_BANNED_WAIT] = "%s sonra tekrar deneyebilirsiniz.",
+	[STR_BANNED_RETRY] = "Çok fazla yanlış kod. %s sonra tekrar deneyin.",
+	[STR_TIME_H] = "%u sa",
+	[STR_TIME_M] = "%u dk",
+	[STR_TIME_S] = "%u sn"
 };
 /*   /\   #==========================================================#   /\   */
 /*  //\\  |                         TURKISH                          |  //\\  */
@@ -454,32 +474,42 @@ void
 		G__LANG__ = G__TR__;
 		return ;
 	}
+
 	if (FORCE && (FORCE[0] == 'e' || FORCE[0] == 'E'))
 	{
 		G__LANG__ = G__EN__;
 		return ;
 	}
+
 	ID = GetUserDefaultUILanguage();
-	G__LANG__ = (PRIMARYLANGID(ID) == LANG_TURKISH) ? G__TR__ : G__EN__;
+
+	if (PRIMARYLANGID(ID) == LANG_TURKISH)
+		G__LANG__ = G__TR__;
+	else
+		G__LANG__ = G__EN__;
 }
 
 const char
 	*LANG(enum E_STR ID)
 {
 	if ((unsigned)ID >= STR__COUNT)
-	{
 		return ("");
-	}
+
 	if (G__LANG__[ID])
-	{
 		return (G__LANG__[ID]);
-	}
-	return (G__EN__[ID] ? G__EN__[ID] : "");
+
+	if (G__EN__[ID])
+		return (G__EN__[ID]);
+	else
+		return ("");
 }
 
 /* "EN" OR "TR": PASSED ON TO HELPERS WITH -LANG */
 const char
 	*LANG_NAME(void)
 {
-	return (G__LANG__ == G__TR__ ? "tr" : "en");
+	if (G__LANG__ == G__TR__)
+		return ("tr");
+	else
+		return ("en");
 }

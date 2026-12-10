@@ -307,12 +307,15 @@ static void
 
 	PROTOCOLS = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 |
 		WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
-	if (!WinHttpSetOption(
-		SESSION,
-		WINHTTP_OPTION_SECURE_PROTOCOLS,
-		&PROTOCOLS,
-		sizeof(PROTOCOLS)
-	))
+
+	if (
+		!WinHttpSetOption(
+			SESSION,
+			WINHTTP_OPTION_SECURE_PROTOCOLS,
+			&PROTOCOLS,
+			sizeof(PROTOCOLS)
+		)
+	)
 	{
 		PROTOCOLS = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
 		WinHttpSetOption(
@@ -357,10 +360,10 @@ static DWORD
 	PARTS.dwHostNameLength = 256;
 	PARTS.lpszUrlPath = PATH;
 	PARTS.dwUrlPathLength = 2048;
+
 	if (!WinHttpCrackUrl(URL, 0, 0, &PARTS))
-	{
 		return (0);
-	}
+
 	STATUS = 0;
 	SESSION = WinHttpOpen(
 		HTTP_AGENT,
@@ -369,24 +372,28 @@ static DWORD
 		WINHTTP_NO_PROXY_BYPASS,
 		0
 	);
+
 	if (!SESSION)
-	{
 		return (0);
-	}
+
 	ASK_FOR_TLS12(SESSION);
 	WinHttpSetTimeouts(SESSION, 3000, 3000, 4000, TIMEOUT);
 	CONNECT = WinHttpConnect(SESSION, HOST, PARTS.nPort, 0);
-	REQUEST = CONNECT ? WinHttpOpenRequest(
-		CONNECT,
-		L"GET",
-		PATH,
-		NULL,
-		WINHTTP_NO_REFERER,
-		WINHTTP_DEFAULT_ACCEPT_TYPES,
-		PARTS.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0
-	) : NULL;
+
+	if (CONNECT)
+		REQUEST = WinHttpOpenRequest(
+			CONNECT,
+			L"GET",
+			PATH,
+			NULL,
+			WINHTTP_NO_REFERER,
+			WINHTTP_DEFAULT_ACCEPT_TYPES,
+			PARTS.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0
+		);
+	else
+		REQUEST = NULL;
+
 	if (REQUEST && API)
-	{
 		WinHttpAddRequestHeaders(
 			REQUEST,
 			L"Accept: application/vnd.github+json\r\n"
@@ -394,16 +401,20 @@ static DWORD
 			(DWORD)-1,
 			WINHTTP_ADDREQ_FLAG_ADD
 		);
-	}
-	if (REQUEST && WinHttpSendRequest(
-		REQUEST,
-		WINHTTP_NO_ADDITIONAL_HEADERS,
-		0,
-		WINHTTP_NO_REQUEST_DATA,
-		0,
-		0,
-		0
-	) && WinHttpReceiveResponse(REQUEST, NULL))
+
+	if (
+		REQUEST &&
+		WinHttpSendRequest(
+			REQUEST,
+			WINHTTP_NO_ADDITIONAL_HEADERS,
+			0,
+			WINHTTP_NO_REQUEST_DATA,
+			0,
+			0,
+			0
+		) &&
+		WinHttpReceiveResponse(REQUEST, NULL)
+	)
 	{
 		SIZE = sizeof(STATUS);
 		WinHttpQueryHeaders(
@@ -415,11 +426,14 @@ static DWORD
 			WINHTTP_NO_HEADER_INDEX
 		);
 		OK = (STATUS == 200);
-		while (OK && WinHttpReadData(REQUEST, PIECE, sizeof(PIECE), &GOT) &&
-			GOT)
+
+		while (
+			OK &&
+			WinHttpReadData(REQUEST, PIECE, sizeof(PIECE), &GOT) &&
+			GOT
+		)
 		{
 			if (FILE_HANDLE)
-			{
 				OK = WriteFile(
 					FILE_HANDLE,
 					PIECE,
@@ -427,29 +441,22 @@ static DWORD
 					&DONE,
 					NULL
 				) && DONE == GOT;
-			}
 			else if (BODY->LEN + GOT > (2U << 20))
-			{
 				OK = 0; /* A RELEASE PAGE IS NEVER THAT BIG */
-			}
 			else
-			{
 				TEXT_ADDN(BODY, PIECE, GOT);
-			}
 		}
+
 		if (!OK)
-		{
 			STATUS = 0;
-		}
 	}
+
 	if (REQUEST)
-	{
 		WinHttpCloseHandle(REQUEST);
-	}
+
 	if (CONNECT)
-	{
 		WinHttpCloseHandle(CONNECT);
-	}
+
 	WinHttpCloseHandle(SESSION);
 	return (STATUS);
 }
@@ -475,26 +482,27 @@ static const char
 
 	snprintf(NEEDLE, sizeof(NEEDLE), "\"%s\"", KEY);
 	P = strstr(FROM, NEEDLE);
+
 	if (!P)
-	{
 		return (NULL);
-	}
+
 	P += strlen(NEEDLE);
+
 	while (*P == ' ' || *P == '\t' || *P == '\r' || *P == '\n' || *P == ':')
-	{
 		++P;
-	}
+
 	if (*P != '"') /* NULL OR NOT A STRING */
 	{
 		OUTPUT[0] = '\0';
 		return (P);
 	}
+
 	++P;
 	N = 0;
+
 	while (*P && *P != '"' && N + 1 < CAP)
-	{
 		OUTPUT[N++] = *P++;
-	}
+
 	OUTPUT[N] = '\0';
 	return (P);
 }
@@ -525,6 +533,7 @@ static int
 	NAME_LEN = strlen(UPDATE_ASSET);
 	LAST_END = JSON;
 	P = JSON;
+
 	while ((KEY_AT = strstr(P, "\"browser_download_url\"")) != NULL)
 	{
 		AFTER = JSON_STRING(
@@ -533,32 +542,40 @@ static int
 			VALUE,
 			sizeof(VALUE)
 		);
+
 		if (!AFTER)
-		{
 			return (0);
-		}
+
 		LEN = strlen(VALUE);
-		if (LEN > NAME_LEN && VALUE[LEN - NAME_LEN - 1] == '/' &&
-			_stricmp(VALUE + LEN - NAME_LEN, UPDATE_ASSET) == 0)
+
+		if (
+			LEN > NAME_LEN &&
+			VALUE[LEN - NAME_LEN - 1] == '/' &&
+			_stricmp(VALUE + LEN - NAME_LEN, UPDATE_ASSET) == 0
+		)
 		{
 			DIGEST[0] = '\0';
+
 			for (D = strstr(LAST_END, "\"digest\""); D && D < KEY_AT;
 				D = strstr(D + 1, "\"digest\""))
-			{
 				JSON_STRING(D, "digest", DIGEST, sizeof(DIGEST));
-			}
+
 			snprintf(URL, URL_CAP, "%s", VALUE);
-			if (_strnicmp(DIGEST, "sha256:", 7) != 0 ||
-				strlen(DIGEST + 7) != 64)
-			{
+
+			if (
+				_strnicmp(DIGEST, "sha256:", 7) != 0 ||
+				strlen(DIGEST + 7) != 64
+			)
 				return (0); /* GITHUB GAVE NO SHA-256: DO NOT TRUST IT */
-			}
+
 			snprintf(SHA, SHA_CAP, "%s", DIGEST + 7);
 			return (1);
 		}
+
 		LAST_END = AFTER;
 		P = AFTER;
 	}
+
 	return (0);
 }
 
@@ -578,29 +595,27 @@ static int
 	const char	*P;
 
 	P = TAG;
+
 	while (*P && (*P < '0' || *P > '9'))
-	{
 		++P;
-	}
+
 	for (I = 0; I < 4; ++I)
 	{
 		THEIRS[I] = atoi(P);
+
 		while (*P >= '0' && *P <= '9')
-		{
 			++P;
-		}
+
 		if (*P == '.')
-		{
 			++P;
-		}
 	}
+
 	for (I = 0; I < 4; ++I)
 	{
 		if (THEIRS[I] != MINE[I])
-		{
 			return (THEIRS[I] > MINE[I]);
-		}
 	}
+
 	return (1);
 }
 /*   /\   #==========================================================#   /\   */
@@ -634,38 +649,44 @@ static int
 		0,
 		NULL
 	);
+
 	if (FILE_HANDLE == INVALID_HANDLE_VALUE)
-	{
 		return (0);
-	}
+
 	PIECE = (uint8_t *)malloc(1 << 16);
-	if (PIECE && BCryptOpenAlgorithmProvider(
-		&ALG,
-		BCRYPT_SHA256_ALGORITHM,
-		NULL,
-		0
-	) == 0)
+
+	if (
+		PIECE &&
+		BCryptOpenAlgorithmProvider(&ALG, BCRYPT_SHA256_ALGORITHM, NULL, 0) == 0
+	)
 	{
 		if (BCryptCreateHash(ALG, &HASH, NULL, 0, NULL, 0, 0) == 0)
 		{
 			OK = 1;
-			while (OK && ReadFile(FILE_HANDLE, PIECE, 1 << 16, &GOT, NULL) &&
-				GOT)
-			{
+
+			while (
+				OK &&
+				ReadFile(FILE_HANDLE, PIECE, 1 << 16, &GOT, NULL) &&
+				GOT
+			)
 				OK = (BCryptHashData(HASH, PIECE, GOT, 0) == 0);
-			}
+
 			OK = OK && BCryptFinishHash(HASH, DIGEST, sizeof(DIGEST), 0) == 0;
 			BCryptDestroyHash(HASH);
 		}
+
 		BCryptCloseAlgorithmProvider(ALG, 0);
 	}
+
 	free(PIECE);
 	CloseHandle(FILE_HANDLE);
+
 	for (I = 0; OK && I < 32; ++I)
 	{
 		OUTPUT[I * 2] = HEX[DIGEST[I] >> 4];
 		OUTPUT[I * 2 + 1] = HEX[DIGEST[I] & 15];
 	}
+
 	OUTPUT[64] = '\0';
 	return (OK);
 }
@@ -677,10 +698,9 @@ static void
 	DWORD	LEN;
 
 	LEN = GetTempPathW(MAX_PATH, OUTPUT);
+
 	while (LEN && OUTPUT[LEN - 1] == L'\\')
-	{
 		OUTPUT[--LEN] = L'\0';
-	}
 }
 
 /* CAN WE REPLACE FILES NEXT TO THIS EXE? (NOT IN PROGRAM FILES) */
@@ -693,10 +713,10 @@ static int
 
 	swprintf(TEST, MAX_PATH + 32, L"%ls", EXE);
 	SLASH = wcsrchr(TEST, L'\\');
+
 	if (!SLASH)
-	{
 		return (0);
-	}
+
 	swprintf(
 		SLASH + 1,
 		(size_t)(TEST + MAX_PATH + 32 - SLASH - 1),
@@ -712,10 +732,10 @@ static int
 		FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE,
 		NULL
 	);
+
 	if (FILE_HANDLE == INVALID_HANDLE_VALUE)
-	{
 		return (0);
-	}
+
 	CloseHandle(FILE_HANDLE);
 	return (1);
 }
@@ -735,10 +755,10 @@ static int
 	SERVICE_DIR(DIR);
 	lstrcpynW(MINE, EXE, MAX_PATH);
 	SLASH = wcsrchr(MINE, L'\\');
+
 	if (!SLASH)
-	{
 		return (0);
-	}
+
 	*SLASH = L'\0';
 	return (lstrcmpiW(DIR, MINE) == 0);
 }
@@ -755,10 +775,10 @@ static int
 
 	lstrcpynW(PATH, EXE, MAX_PATH);
 	SLASH = wcsrchr(PATH, L'\\');
+
 	if (!SLASH)
-	{
 		return (0);
-	}
+
 	lstrcpyW(SLASH + 1, L"src\\inway.h");
 	return (GetFileAttributesW(PATH) != INVALID_FILE_ATTRIBUTES);
 }
@@ -775,16 +795,17 @@ static void
 	TEMP_DIR(DIR);
 	swprintf(PATH, MAX_PATH * 2, L"%ls\\INWAY-NEW-*.exe", DIR);
 	FIND = FindFirstFileW(PATH, &FD);
+
 	if (FIND == INVALID_HANDLE_VALUE)
-	{
 		return ;
-	}
+
 	do
 	{
 		swprintf(PATH, MAX_PATH * 2, L"%ls\\%ls", DIR, FD.cFileName);
 		DeleteFileW(PATH); /* FAILS QUIETLY WHILE IT RUNS */
 	}
 	while (FindNextFileW(FIND, &FD));
+
 	FindClose(FIND);
 }
 
@@ -795,29 +816,26 @@ static const WCHAR
 	const WCHAR	*P;
 
 	P = GetCommandLineW();
+
 	if (*P == L'"')
 	{
 		++P;
+
 		while (*P && *P != L'"')
-		{
 			++P;
-		}
+
 		if (*P)
-		{
 			++P;
-		}
 	}
 	else
 	{
 		while (*P && *P != L' ' && *P != L'\t')
-		{
 			++P;
-		}
 	}
+
 	while (*P == L' ' || *P == L'\t')
-	{
 		++P;
-	}
+
 	return (P);
 }
 
@@ -863,30 +881,34 @@ static int
 	char			MINE[80];
 	int				OK;
 
-	if (HTTP_GET(
-		L"https://api.github.com/repos/" UPDATE_REPO L"/releases/latest",
-		&BODY,
-		NULL,
-		1,
-		5000
-	) != 200 || !BODY.DATA)
+	if (
+		HTTP_GET(
+			L"https://api.github.com/repos/" UPDATE_REPO L"/releases/latest",
+			&BODY,
+			NULL,
+			1,
+			5000
+		) != 200 ||
+		!BODY.DATA
+	)
 	{
 		TEXT_FREE(&BODY);
 		return (-1);
 	}
+
 	OK = JSON_STRING(BODY.DATA, "tag_name", TAG, TAG_CAP) &&
 		NOT_OLDER(TAG) &&
 		FIND_ASSET(BODY.DATA, URL, URL_CAP, SHA, SHA_CAP);
 	TEXT_FREE(&BODY);
+
 	if (!OK)
-	{
 		return (0);
-	}
+
 	GetModuleFileNameW(NULL, EXE, MAX_PATH);
+
 	if (FILE_SHA256(EXE, MINE) && _stricmp(MINE, SHA) == 0)
-	{
 		return (0); /* THIS IS ALREADY THAT EXACT FILE */
-	}
+
 	return (1);
 }
 
@@ -908,19 +930,19 @@ static int
 		0,
 		NULL
 	);
+
 	if (FILE_HANDLE == INVALID_HANDLE_VALUE)
-	{
 		return (0);
-	}
+
 	WIDE_URL = UTF8_TO_WIDE(URL);
 	OK = WIDE_URL && HTTP_GET(WIDE_URL, NULL, FILE_HANDLE, 0, 60000) == 200;
 	free(WIDE_URL);
 	CloseHandle(FILE_HANDLE);
 	OK = OK && FILE_SHA256(TARGET, GOT) && _stricmp(GOT, SHA) == 0;
+
 	if (!OK)
-	{
 		DeleteFileW(TARGET);
-	}
+
 	return (OK);
 }
 
@@ -945,21 +967,23 @@ void
 
 	CLEAN_TEMP();
 	GetModuleFileNameW(NULL, EXE, MAX_PATH);
+
 	if (IS_SERVICE_COPY(EXE) || IS_SOURCE_FOLDER(EXE))
-	{
 		return ; /* THE SERVICE UPDATES ITS OWN; TEST BUILDS STAY */
-	}
-	if (!CAN_WRITE_HERE(EXE) || LATEST_RELEASE(
-		TAG,
-		sizeof(TAG),
-		URL,
-		sizeof(URL),
-		SHA,
-		sizeof(SHA)
-	) != 1)
-	{
+
+	if (
+		!CAN_WRITE_HERE(EXE) ||
+		LATEST_RELEASE(
+			TAG,
+			sizeof(TAG),
+			URL,
+			sizeof(URL),
+			SHA,
+			sizeof(SHA)
+		) != 1
+	)
 		return ;
-	}
+
 	SAY("\n  {c}");
 	SAYF(LANG(STR_U_FOUND), TAG);
 	SAY("{0}\n");
@@ -967,19 +991,23 @@ void
 	TEMP_DIR(DIR);
 	swprintf(NEW_EXE, MAX_PATH * 2, L"%ls\\INWAY-NEW-%lu.exe", DIR,
 		(unsigned long)GetTickCount());
+
 	if (!DOWNLOAD_VERIFIED(URL, SHA, NEW_EXE))
 	{
 		SAYF("  {r}%s{0}\n", LANG(STR_U_FAILED));
 		return ;
 	}
+
 	/* 2. START IT PAUSED, LEAVE IT THE NOTE, THEN LET IT GO */
 	CHARS = (size_t)lstrlenW(NEW_EXE) + (size_t)lstrlenW(ARGUMENTS()) + 64;
 	COMMAND = (WCHAR *)malloc(CHARS * sizeof(WCHAR));
+
 	if (!COMMAND)
 	{
 		DeleteFileW(NEW_EXE);
 		return ;
 	}
+
 	swprintf(
 		COMMAND,
 		CHARS,
@@ -990,24 +1018,28 @@ void
 	memset(&SI, 0, sizeof(SI));
 	SI.cb = sizeof(SI);
 	memset(&PI, 0, sizeof(PI));
-	if (!CreateProcessW(
-		NULL,
-		COMMAND,
-		NULL,
-		NULL,
-		FALSE,
-		CREATE_SUSPENDED,
-		NULL,
-		NULL,
-		&SI,
-		&PI
-	))
+
+	if (
+		!CreateProcessW(
+			NULL,
+			COMMAND,
+			NULL,
+			NULL,
+			FALSE,
+			CREATE_SUSPENDED,
+			NULL,
+			NULL,
+			&SI,
+			&PI
+		)
+	)
 	{
 		free(COMMAND);
 		DeleteFileW(NEW_EXE);
 		SAYF("  {r}%s{0}\n", LANG(STR_U_FAILED));
 		return ;
 	}
+
 	free(COMMAND);
 	NOTE_PATH(PI.dwProcessId, NOTE);
 	NOTE_TEXT = WIDE_TO_UTF8(EXE);
@@ -1020,6 +1052,7 @@ void
 		0,
 		NULL
 	);
+
 	if (FILE_HANDLE != INVALID_HANDLE_VALUE && NOTE_TEXT)
 	{
 		/* PID OF THIS EXE, ITS PATH, THE RELEASE NAME: ONE PER LINE */
@@ -1041,6 +1074,7 @@ void
 		WriteFile(FILE_HANDLE, TAG, (DWORD)strlen(TAG), &DONE, NULL);
 		CloseHandle(FILE_HANDLE);
 	}
+
 	free(NOTE_TEXT);
 	ResumeThread(PI.hThread);
 	CloseHandle(PI.hThread);
@@ -1075,36 +1109,37 @@ void
 		0,
 		NULL
 	);
+
 	if (FILE_HANDLE == INVALID_HANDLE_VALUE)
-	{
 		return ;
-	}
+
 	GOT = 0;
 	ReadFile(FILE_HANDLE, TEXT, sizeof(TEXT) - 1, &GOT, NULL);
 	CloseHandle(FILE_HANDLE);
 	TEXT[GOT] = '\0';
 	PID = (DWORD)strtoul(TEXT, &LINE, 10);
+
 	while (*LINE == '\r' || *LINE == '\n')
-	{
 		++LINE;
-	}
+
 	TAG = LINE + strcspn(LINE, "\r\n");
+
 	if (*TAG)
-	{
 		*TAG++ = '\0';
-	}
+
 	while (*TAG == '\r' || *TAG == '\n')
-	{
 		++TAG;
-	}
+
 	TAG[strcspn(TAG, "\r\n")] = '\0';
 	OLD = UTF8_TO_WIDE(LINE);
 	PROCESS = OpenProcess(SYNCHRONIZE, FALSE, PID);
+
 	if (PROCESS)
 	{
 		WaitForSingleObject(PROCESS, 15000);
 		CloseHandle(PROCESS);
 	}
+
 	GetModuleFileNameW(NULL, SELF, MAX_PATH);
 	/*
 	# REPLACE_EXISTING DELETES THE OLD EXE AND PUTS THIS ONE IN ITS PLACE IN
@@ -1112,6 +1147,7 @@ void
 	# DRIVE IT COPIES AND THE TEMP FILE IS CLEANED UP AT THE NEXT START.
 	*/
 	GONE = 0;
+
 	for (I = 0; OLD && *OLD && I < 50 && !GONE; ++I)
 	{
 		GONE = MoveFileExW(
@@ -1120,11 +1156,11 @@ void
 			MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED |
 			MOVEFILE_WRITE_THROUGH
 		);
+
 		if (!GONE)
-		{
 			Sleep(100); /* THE OLD ONE MAY STILL BE CLOSING */
-		}
 	}
+
 	if (GONE)
 	{
 		SAY("\n  {g}");
@@ -1132,9 +1168,8 @@ void
 		SAY("{0}\n");
 	}
 	else
-	{
 		SAYF("\n  {r}%s{0}\n", LANG(STR_U_FAILED));
-	}
+
 	DeleteFileW(NOTE);
 	free(OLD);
 }
@@ -1164,10 +1199,10 @@ void
 
 	GetModuleFileNameW(NULL, PATH, MAX_PATH);
 	SLASH = wcsrchr(PATH, L'\\');
+
 	if (!SLASH || SLASH - PATH > MAX_PATH - 16)
-	{
 		return ;
-	}
+
 	lstrcpyW(SLASH + 1, L"INWAY.log");
 	GetLocalTime(&NOW);
 	N = snprintf(
@@ -1183,10 +1218,10 @@ void
 	va_start(A, FORMAT);
 	N += vsnprintf(LINE + N, sizeof(LINE) - (size_t)N - 3, FORMAT, A);
 	va_end(A);
+
 	if (N > (int)sizeof(LINE) - 3)
-	{
 		N = (int)sizeof(LINE) - 3;
-	}
+
 	LINE[N++] = '\r';
 	LINE[N++] = '\n';
 	FILE_HANDLE = CreateFileW(
@@ -1198,10 +1233,10 @@ void
 		0,
 		NULL
 	);
+
 	if (FILE_HANDLE == INVALID_HANDLE_VALUE)
-	{
 		return ;
-	}
+
 	if (GetFileSizeEx(FILE_HANDLE, &SIZE) && SIZE.QuadPart > 65536)
 	{
 		CloseHandle(FILE_HANDLE);
@@ -1214,11 +1249,11 @@ void
 			0,
 			NULL
 		);
+
 		if (FILE_HANDLE == INVALID_HANDLE_VALUE)
-		{
 			return ;
-		}
 	}
+
 	WriteFile(FILE_HANDLE, LINE, (DWORD)N, &DONE, NULL);
 	CloseHandle(FILE_HANDLE);
 }
@@ -1236,7 +1271,11 @@ static DWORD
 		sizeof(R),
 		BCRYPT_USE_SYSTEM_PREFERRED_RNG
 	);
-	return (RANGE ? R % RANGE : 0);
+
+	if (RANGE)
+		return (R % RANGE);
+	else
+		return (0);
 }
 
 /*
@@ -1271,10 +1310,10 @@ void
 	GetModuleFileNameW(NULL, EXE, MAX_PATH);
 	lstrcpynW(NEW_EXE, EXE, MAX_PATH);
 	SLASH = wcsrchr(NEW_EXE, L'\\');
+
 	if (!SLASH)
-	{
 		return ;
-	}
+
 	lstrcpyW(SLASH + 1, L"INWAY-NEW.exe");
 	DeleteFileW(NEW_EXE); /* LEFT FROM A SWAP THAT DID NOT HAPPEN */
 	PENDING = 0;
@@ -1283,15 +1322,20 @@ void
 	WAIT = 60000;
 	WAKE[0] = STOP;
 	WAKE[1] = CreateEventW(NULL, FALSE, FALSE, UPDATE_NOW_EVENT);
-	while ((HOW = WaitForMultipleObjects(
-		WAKE[1] ? 2 : 1,
-		WAKE,
-		FALSE,
-		WAIT
-	)) == WAIT_TIMEOUT || HOW == WAIT_OBJECT_0 + 1)
+
+	while (
+		(
+			HOW = WaitForMultipleObjects(WAKE[1] ? 2 : 1, WAKE, FALSE, WAIT)
+		) == WAIT_TIMEOUT ||
+		HOW == WAIT_OBJECT_0 + 1
+	)
 	{
 		/* THE HELPER SAW SOMEONE CONNECT AND A NEWER INWAY: LOOK NOW */
-		WAITED = (HOW == WAIT_OBJECT_0 + 1) ? NEXT_CHECK : WAITED + WAIT;
+		if (HOW == WAIT_OBJECT_0 + 1)
+			WAITED = NEXT_CHECK;
+		else
+			WAITED = WAITED + WAIT;
+
 		if (!PENDING && WAITED >= NEXT_CHECK)
 		{
 			WAITED = 0;
@@ -1304,59 +1348,62 @@ void
 				SHA,
 				sizeof(SHA)
 			);
+
 			if (FOUND < 0)
-			{
 				NEXT_CHECK = 3600000; /* NO ANSWER: TRY AGAIN IN 1 HOUR */
-			}
+
 			if (FOUND != 1)
-			{
 				continue ;
-			}
+
 			if (!DOWNLOAD_VERIFIED(URL, SHA, NEW_EXE))
 			{
 				UPDATE_LOG("%s: download or SHA-256 check failed", TAG);
 				NEXT_CHECK = 3600000; /* TRY AGAIN IN 1 HOUR */
 				continue ;
 			}
+
 			UPDATE_LOG("%s downloaded, waiting until nobody is connected", TAG);
 			PENDING = 1;
 			WAIT = 5 * 60000;
 		}
+
 		if (!PENDING || SESSION_ACTIVE())
-		{
 			continue ;
-		}
+
 		swprintf(COMMAND, MAX_PATH + 48, L"\"%ls\" -service-swap", NEW_EXE);
 		memset(&SI, 0, sizeof(SI));
 		SI.cb = sizeof(SI);
 		memset(&PI, 0, sizeof(PI));
-		if (CreateProcessW(
-			NULL,
-			COMMAND,
-			NULL,
-			NULL,
-			FALSE,
-			CREATE_NO_WINDOW,
-			NULL,
-			NULL,
-			&SI,
-			&PI
-		))
+
+		if (
+			CreateProcessW(
+				NULL,
+				COMMAND,
+				NULL,
+				NULL,
+				FALSE,
+				CREATE_NO_WINDOW,
+				NULL,
+				NULL,
+				&SI,
+				&PI
+			)
+		)
 		{
 			UPDATE_LOG("starting the swap to %s", TAG);
 			CloseHandle(PI.hThread);
 			CloseHandle(PI.hProcess);
 			break ; /* THE HELPER STOPS THIS SERVICE NOW */
 		}
+
 		UPDATE_LOG("could not start the new exe (error %lu)", GetLastError());
 		DeleteFileW(NEW_EXE);
 		PENDING = 0;
 		WAIT = 60000;
 	}
+
 	if (WAKE[1])
-	{
 		CloseHandle(WAKE[1]);
-	}
 }
 
 /*
@@ -1376,21 +1423,20 @@ int
 	if (G_WORKER)
 	{
 		EVENT = OpenEventW(SYNCHRONIZE, FALSE, UPDATE_NOW_EVENT);
+
 		if (!EVENT)
-		{
 			return (0); /* THE SERVICE WAS INSTALLED WITH -NOUPDATE */
-		}
+
 		CloseHandle(EVENT);
 	}
 	else if (!G_AUTO_UPDATE)
-	{
 		return (0);
-	}
+
 	LAST = (DWORD)G__LAST_LOOK__;
+
 	if (LAST && GetTickCount() - LAST < 10 * 60000)
-	{
 		return (0);
-	}
+
 	InterlockedExchange(&G__LAST_LOOK__, (LONG)(GetTickCount() | 1));
 	return (LATEST_RELEASE(
 		TAG,
@@ -1414,14 +1460,17 @@ void
 	if (G_WORKER)
 	{
 		EVENT = OpenEventW(EVENT_MODIFY_STATE, FALSE, UPDATE_NOW_EVENT);
+
 		if (EVENT)
 		{
 			SetEvent(EVENT);
 			CloseHandle(EVENT);
 			Sleep(60000); /* THE SERVICE STOPS THIS HELPER IN THE MEANTIME */
 		}
+
 		return ;
 	}
+
 	UPDATE_CHECK();
 }
 
@@ -1438,6 +1487,7 @@ DWORD WINAPI
 
 	STOP = (HANDLE)PARAMETER;
 	WAIT = 6 * 3600000 - 30 * 60000 + RANDOM_MS(60 * 60000);
+
 	while (WaitForSingleObject(STOP, WAIT) == WAIT_TIMEOUT)
 	{
 		if (SESSION_ACTIVE())
@@ -1445,9 +1495,11 @@ DWORD WINAPI
 			WAIT = 10 * 60000; /* SOMEONE IS CONNECTED: LATER */
 			continue ;
 		}
+
 		UPDATE_CHECK(); /* ENDS THIS PROCESS WHEN A NEWER ONE TAKES OVER */
 		WAIT = 6 * 3600000 - 30 * 60000 + RANDOM_MS(60 * 60000);
 	}
+
 	return (0);
 }
 /*   /\   #==========================================================#   /\   */

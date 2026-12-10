@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/11/24 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/09 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -26,6 +26,7 @@
 /******* """""""""
  * #define _WIN32_WINNT
  * #define INWAY_MAX_HOPS
+ * #define INWAY_WHO
  * #define WIN32_LEAN_AND_MEAN
  * enum E_RESULT;
  */
@@ -179,6 +180,7 @@
  */
 #include "viewer.h"
 /******* """"""""""
+ * DWORD			G_BAN_SECONDS;
  * int				G_HIDE_CONSOLE;
  * volatile LONG	G_QUIT;
  * struct S_HOP;
@@ -217,6 +219,10 @@
  * int	SERVICE_UNINSTALL_USER(void);
  * int	SERVICE_WORKER(void);
  */
+#include "vfiles.h"
+/******* """"""""""
+ * int	VF_INIT(void);
+ */
 #include "update.h"
 /******* """"""""""
  * void	UPDATE_CHECK(void);
@@ -231,8 +237,8 @@ struct	S_OPTIONS
 	char	CODE[8]; /* -P */
 	char	LANGUAGE[8]; /* -LANG */
 	char	SERVE[48]; /* -SERVE PIPE: THE ADMIN COPY OF ONE SESSION */
-	char	NOTICE[24]; /* -NOTICE 2.253: THE FULL SERVER'S BANNER */
-	char	ASK[24]; /* -ASK 2.253: THE FULL SERVER'S ACCEPT WINDOW */
+	char	NOTICE[INWAY_WHO]; /* -NOTICE 2.253: THE FULL SERVER'S BANNER */
+	char	ASK[INWAY_WHO]; /* -ASK 2.253: THE FULL SERVER'S ACCEPT WINDOW */
 	char	TO[64]; /* -ASK 2.253 -TO 2.98: TO GO THROUGH THIS PC */
 	char	NEXT[INWAY_MAX_HOPS][64]; /* -C A B C: THE PCS AFTER A */
 	char	NEXT_CODE[INWAY_MAX_HOPS][8];
@@ -263,14 +269,17 @@ static void
 	T_SET_CONTEXT	SET;
 
 	USER = GetModuleHandleW(L"user32.dll");
-	SET = USER ? (T_SET_CONTEXT)(void *)GetProcAddress(
-		USER,
-		"SetProcessDpiAwarenessContext"
-	) : NULL;
+
+	if (USER)
+		SET = (T_SET_CONTEXT)(void *)GetProcAddress(
+			USER,
+			"SetProcessDpiAwarenessContext"
+		);
+	else
+		SET = NULL;
+
 	if (!SET || !SET((HANDLE)-4)) /* -4 = PER MONITOR AWARE V2 */
-	{
 		SetProcessDPIAware();
-	}
 }
 
 /* A RANDOM CODE FROM 100000 TO 999999 */
@@ -279,16 +288,19 @@ static int
 {
 	uint32_t	R;
 
-	if (BCryptGenRandom(
-		NULL,
-		(PUCHAR)&R,
-		sizeof(R),
-		BCRYPT_USE_SYSTEM_PREFERRED_RNG
-	))
+	if (
+		BCryptGenRandom(
+			NULL,
+			(PUCHAR)&R,
+			sizeof(R),
+			BCRYPT_USE_SYSTEM_PREFERRED_RNG
+		)
+	)
 	{
 		srand((unsigned)time(NULL) ^ GetTickCount() ^ GetCurrentProcessId());
 		R = ((uint32_t)rand() << 15) | (uint32_t)rand();
 	}
+
 	return ((int)(R % 900000) + 100000);
 }
 
@@ -306,19 +318,33 @@ static int
 
 	CHARS = (size_t)lstrlenW(GetCommandLineW()) + 16;
 	COMMAND = (WCHAR *)malloc(CHARS * sizeof(WCHAR));
+
 	if (!COMMAND)
-	{
 		return (1);
-	}
+
 	swprintf(COMMAND, CHARS, L"%ls -hidden", GetCommandLineW());
 	memset(&SI, 0, sizeof(SI));
 	SI.cb = sizeof(SI);
-	if (CreateProcessW(NULL, COMMAND, NULL, NULL, FALSE, CREATE_NO_WINDOW,
-		NULL, NULL, &SI, &PI))
+
+	if (
+		CreateProcessW(
+			NULL,
+			COMMAND,
+			NULL,
+			NULL,
+			FALSE,
+			CREATE_NO_WINDOW,
+			NULL,
+			NULL,
+			&SI,
+			&PI
+		)
+	)
 	{
 		CloseHandle(PI.hThread);
 		CloseHandle(PI.hProcess);
 	}
+
 	free(COMMAND);
 	return (0);
 }
@@ -333,18 +359,21 @@ static void
 
 	LEN = 0;
 	OUTPUT[0] = '\0';
+
 	while (*I + 1 < ARGC && LEN < 6)
 	{
 		A = ARGV[*I + 1];
-		if (!A[0] || strspn(A, "0123456789") != strlen(A) ||
-			LEN + strlen(A) > 6)
-		{
+
+		if (
+			!A[0] ||
+			strspn(A, "0123456789") != strlen(A) ||
+			LEN + strlen(A) > 6
+		)
 			break ;
-		}
+
 		for (K = 0; A[K]; ++K)
-		{
 			OUTPUT[LEN++] = A[K];
-		}
+
 		OUTPUT[LEN] = '\0';
 		++*I;
 	}
@@ -354,9 +383,8 @@ static int
 	IS_OPTION(const char *ARG, const char *NAME)
 {
 	if (ARG[0] == '/' || (ARG[0] == '-' && ARG[1] == '-'))
-	{
 		++ARG;
-	}
+
 	return (ARG[0] == '-' && _stricmp(ARG + 1, NAME) == 0);
 }
 
@@ -371,11 +399,13 @@ static void
 	int	I;
 
 	memset(O, 0, sizeof(*O));
+
 	for (I = 1; I < ARGC; ++I)
 	{
 		if (IS_OPTION(ARGV[I], "p"))
 		{
 			TAKE_CODE(ARGC, ARGV, &I, O->CODE);
+
 			if (strlen(O->CODE) != 6 || atoi(O->CODE) == 0)
 			{
 				TEXT_ADDF(ERRORS, "  {r}%s{0}\n", LANG(STR_E_P));
@@ -389,12 +419,18 @@ static void
 				TEXT_ADDF(ERRORS, "  {r}%s{0}\n", LANG(STR_E_C));
 				continue ;
 			}
+
 			O->CONNECT = 1;
 			snprintf(O->ADDRESS, sizeof(O->ADDRESS), "%s", ARGV[++I]);
 			TAKE_CODE(ARGC, ARGV, &I, O->CONNECT_CODE);
+
 			/* -C A [CODE] B [CODE]: B IS REACHED THROUGH A (MORE CAN FOLLOW) */
-			while (I + 1 < ARGC && O->NEXT_COUNT < INWAY_MAX_HOPS &&
-				ARGV[I + 1][0] != '-' && ARGV[I + 1][0] != '/')
+			while (
+				I + 1 < ARGC &&
+				O->NEXT_COUNT < INWAY_MAX_HOPS &&
+				ARGV[I + 1][0] != '-' &&
+				ARGV[I + 1][0] != '/'
+			)
 			{
 				snprintf(
 					O->NEXT[O->NEXT_COUNT],
@@ -407,74 +443,43 @@ static void
 			}
 		}
 		else if (IS_OPTION(ARGV[I], "lang") && I + 1 < ARGC)
-		{
 			snprintf(O->LANGUAGE, sizeof(O->LANGUAGE), "%s", ARGV[++I]);
-		}
 		else if (IS_OPTION(ARGV[I], "install"))
-		{
 			O->INSTALL = 1;
-		}
 		else if (IS_OPTION(ARGV[I], "uninstall"))
-		{
 			O->UNINSTALL = 1;
-		}
 		else if (IS_OPTION(ARGV[I], "removeold"))
-		{
 			O->REMOVE_OLD = 1;
-		}
 		else if (IS_OPTION(ARGV[I], "service"))
-		{
 			O->SERVICE = 1;
-		}
 		else if (IS_OPTION(ARGV[I], "worker"))
-		{
 			O->WORKER = 1;
-		}
 		else if (IS_OPTION(ARGV[I], "noupdate"))
-		{
 			O->NO_UPDATE = 1;
-		}
 		else if (IS_OPTION(ARGV[I], "service-swap"))
-		{
 			O->SERVICE_SWAP = 1;
-		}
 		else if (IS_OPTION(ARGV[I], "quiet"))
-		{
 			O->QUIET = 1;
-		}
 		else if (IS_OPTION(ARGV[I], "serve") && I + 1 < ARGC)
-		{
 			snprintf(O->SERVE, sizeof(O->SERVE), "%s", ARGV[++I]);
-		}
 		else if (IS_OPTION(ARGV[I], "notice") && I + 1 < ARGC)
-		{
 			snprintf(O->NOTICE, sizeof(O->NOTICE), "%s", ARGV[++I]);
-		}
 		else if (IS_OPTION(ARGV[I], "ask") && I + 1 < ARGC)
-		{
 			snprintf(O->ASK, sizeof(O->ASK), "%s", ARGV[++I]);
-		}
 		else if (IS_OPTION(ARGV[I], "to") && I + 1 < ARGC)
-		{
 			snprintf(O->TO, sizeof(O->TO), "%s", ARGV[++I]);
-		}
 		else if (IS_OPTION(ARGV[I], "background"))
-		{
 			O->BACKGROUND = 1;
-		}
 		else if (IS_OPTION(ARGV[I], "hidden"))
-		{
 			O->HIDDEN = 1;
-		}
 		else if (IS_OPTION(ARGV[I], "update-finish"))
-		{
 			O->UPDATE_FINISH = 1;
-		}
-		else if (IS_OPTION(ARGV[I], "h") || IS_OPTION(ARGV[I], "?") ||
-			IS_OPTION(ARGV[I], "help"))
-		{
+		else if (
+			IS_OPTION(ARGV[I], "h") ||
+			IS_OPTION(ARGV[I], "?") ||
+			IS_OPTION(ARGV[I], "help")
+		)
 			O->HELP = 1;
-		}
 		else
 		{
 			TEXT_ADD(ERRORS, "  {r}");
@@ -498,14 +503,15 @@ static int
 
 	SIZE = (DWORD)CAP;
 	OUTPUT[0] = '\0';
+
 	if (!GetComputerNameExA(ComputerNameDnsHostname, OUTPUT, &SIZE))
 	{
 		SIZE = (DWORD)CAP;
+
 		if (!GetComputerNameA(OUTPUT, &SIZE))
-		{
 			OUTPUT[0] = '\0';
-		}
 	}
+
 	return (OUTPUT[0] != '\0');
 }
 
@@ -517,10 +523,10 @@ static void
 	int				PAD;
 
 	PAD = (BOX_INNER - 4 - VISIBLE_LENGTH(TITLE)) / 2;
+
 	while (PAD-- > 0)
-	{
 		TEXT_ADD(&LINE, " ");
-	}
+
 	TEXT_ADD(&LINE, TITLE);
 	LINES[0] = LINE.DATA;
 	BOX(OUTPUT, "", LINES, 1, "{c}", 1);
@@ -551,38 +557,35 @@ static void
 		"{w}I N W A Y{0}   {d}v" INWAY_VERSION_TEXT INWAY_BITS_TEXT "{0}"
 	);
 	TEXT_ADD(&OUTPUT, "\n");
+
 	if (G_MY_IP)
-	{
 		IP_SHORT(G_MY_IP, ADDRESS, sizeof(ADDRESS));
-	}
+
 	COUNT = 0;
+
 	if (G_SVC_RUNNING || G_LISTEN != INVALID_SOCKET)
 	{
 		if (G_SVC_RUNNING && strlen(G_SVC_CODE) == 6)
-		{
 			CODE_TEXT(atoi(G_SVC_CODE), CODE, sizeof(CODE));
-		}
 		else if (!G_SVC_RUNNING)
-		{
 			CODE_TEXT(G_CODE, CODE, sizeof(CODE));
-		}
 		else
-		{
 			snprintf(CODE, sizeof(CODE), "%s", "------");
-		}
+
 		TEXT_ADD(&L[COUNT++], "");
 		TEXT_ADDF(&L[COUNT++], "%-9s {y}%s{0}", LANG(STR_ADDRESS),
 			G_MY_IP ? ADDRESS : LANG(STR_NO_NETWORK));
+
 		if (MY_NAME(NAME, sizeof(NAME)))
-		{
 			TEXT_ADDF(&L[COUNT++], "%-9s {y}%s{0}", LANG(STR_NAME), NAME);
-		}
+
 		TEXT_ADDF(&L[COUNT++], "%-9s {y}%s{0}", LANG(STR_CODE),
 			(G_SVC_RUNNING && strlen(G_SVC_CODE) != 6) ?
 			LANG(STR_SVC_CODE_UNKNOWN) : CODE);
 		TEXT_ADD(&L[COUNT++], "");
 		TEXT_ADDF(&L[COUNT++], "{d}%s{0}", LANG(G_SVC_RUNNING == 2 ?
 			STR_SVC_USER_HINT : G_SVC_RUNNING ? STR_SVC_HINT : STR_SHARE_HINT));
+
 		if (STATUS[0])
 		{
 			TEXT_ADDF(&L[COUNT], "{y}%s ", SYM("●", "*"));
@@ -595,16 +598,21 @@ static void
 		TEXT_ADDF(&L[COUNT++], "{r}%s{0}", LANG(STR_SHARE_OFF));
 		TEXT_ADD(&L[COUNT++], LANG(STR_SHARE_OFF_HINT));
 	}
+
 	for (I = 0; I < COUNT; ++I)
 	{
-		LINES[I] = L[I].DATA ? L[I].DATA : "";
+		if (L[I].DATA)
+			LINES[I] = L[I].DATA;
+		else
+			LINES[I] = "";
 	}
+
 	BOX(&OUTPUT, LANG(STR_SHARE_TITLE), LINES, COUNT, "{Y}", 0);
 	TEXT_ADD(&OUTPUT, "\n");
+
 	for (I = 0; I < COUNT; ++I)
-	{
 		TEXT_FREE(&L[I]);
-	}
+
 	TEXT_ADD(&L[0], LANG(STR_CONNECT_HINT));
 	TEXT_ADDF(&L[1], "{d}%s{0}", LANG(STR_EXAMPLE));
 	LINES[0] = L[0].DATA;
@@ -615,6 +623,48 @@ static void
 	TEXT_FREE(&L[0]);
 	TEXT_FREE(&L[1]);
 	TEXT_FREE(&OUTPUT);
+}
+
+/* PART AT THE END OF OUTPUT, WITH A SPACE BEFORE IT WHEN OUTPUT HAS TEXT */
+static void
+	WAIT_ADD(char *OUTPUT, size_t CAP, const char *PART)
+{
+	const size_t	N = strlen(OUTPUT);
+
+	if (N)
+		snprintf(OUTPUT + N, CAP - N, " %s", PART);
+	else
+		snprintf(OUTPUT, CAP, "%s", PART);
+}
+
+/* 4000 -> "1 H 6 MIN", 299 -> "4 MIN 59 SEC", 10 -> "10 SEC" */
+static void
+	WAIT_TEXT(DWORD SECONDS, char *OUTPUT, size_t CAP)
+{
+	const unsigned	HOURS = (unsigned)(SECONDS / 3600);
+	const unsigned	MINUTES = (unsigned)(SECONDS % 3600 / 60);
+	const unsigned	REST = (unsigned)(SECONDS % 60);
+	char			PART[24];
+
+	OUTPUT[0] = '\0';
+
+	if (HOURS)
+	{
+		snprintf(PART, sizeof(PART), LANG(STR_TIME_H), HOURS);
+		WAIT_ADD(OUTPUT, CAP, PART);
+	}
+
+	if (MINUTES)
+	{
+		snprintf(PART, sizeof(PART), LANG(STR_TIME_M), MINUTES);
+		WAIT_ADD(OUTPUT, CAP, PART);
+	}
+
+	if (!HOURS && (REST || !MINUTES))
+	{
+		snprintf(PART, sizeof(PART), LANG(STR_TIME_S), REST);
+		WAIT_ADD(OUTPUT, CAP, PART);
+	}
 }
 
 /* A RED BOX WITH ONE "%s" SENTENCE (AND OPTIONAL MORE LINES) */
@@ -634,10 +684,10 @@ static void
 
 	TEXT_ADDF(&FIRST, LANG(TEXT), LABEL);
 	LINES[0] = FIRST.DATA;
+
 	for (I = 0; I < MORE_COUNT && I < 5; ++I)
-	{
 		LINES[I + 1] = MORE[I];
-	}
+
 	BOX(
 		OUTPUT,
 		LANG(TITLE),
@@ -657,14 +707,19 @@ static void
 	switch (R)
 	{
 		case (CR_ENDED):
+		{
 			TEXT_ADDF(OUTPUT, "  {g}%s ", SYM("●", "*"));
 			TEXT_ADDF(OUTPUT, LANG(STR_R_ENDED), LABEL);
 			TEXT_ADD(OUTPUT, "{0}\n");
-			return ;
+		}
+		return ;
 		case (CR_WRONG_CODE):
+		{
 			SHOW_RESULT_BOX(OUTPUT, STR_R_WRONG_T, STR_R_WRONG, LABEL, NULL, 0);
-			return ;
+		}
+		return ;
 		case (CR_NEED_CODE):
+		{
 			SHOW_RESULT_BOX(
 				OUTPUT,
 				STR_R_NEED_T,
@@ -673,8 +728,10 @@ static void
 				NULL,
 				0
 			);
-			return ;
+		}
+		return ;
 		case (CR_DECLINED):
+		{
 			SHOW_RESULT_BOX(
 				OUTPUT,
 				STR_R_DECLINED_T,
@@ -683,8 +740,10 @@ static void
 				NULL,
 				0
 			);
-			return ;
+		}
+		return ;
 		case (CR_NO_ANSWER):
+		{
 			SHOW_RESULT_BOX(
 				OUTPUT,
 				STR_R_NO_ANSWER_T,
@@ -693,11 +752,15 @@ static void
 				NULL,
 				0
 			);
-			return ;
+		}
+		return ;
 		case (CR_BUSY):
+		{
 			SHOW_RESULT_BOX(OUTPUT, STR_R_BUSY_T, STR_R_BUSY, LABEL, NULL, 0);
-			return ;
+		}
+		return ;
 		case (CR_UPDATING):
+		{
 			SHOW_RESULT_BOX(
 				OUTPUT,
 				STR_R_UPDATING_T,
@@ -706,8 +769,28 @@ static void
 				NULL,
 				0
 			);
-			return ;
+		}
+		return ;
+		case (CR_BANNED):
+		{
+			char	WAIT[48];
+			char	LINE[128];
+
+			WAIT_TEXT(G_BAN_SECONDS, WAIT, sizeof(WAIT));
+			snprintf(LINE, sizeof(LINE), LANG(STR_R_BANNED_WAIT), WAIT);
+			CHECKS[0] = LINE;
+			SHOW_RESULT_BOX(
+				OUTPUT,
+				STR_R_BANNED_T,
+				STR_R_BANNED,
+				LABEL,
+				CHECKS,
+				1
+			);
+		}
+		return ;
 		case (CR_NO_PC):
+		{
 			CHECKS[0] = LANG(STR_R_NO_PC_1);
 			CHECKS[1] = LANG(STR_R_NO_PC_2);
 			CHECKS[2] = LANG(STR_R_NO_PC_3);
@@ -719,9 +802,11 @@ static void
 				CHECKS,
 				3
 			);
-			return ;
+		}
+		return ;
 		case (CR_VERSION):
 		case (CR_DROPPED):
+		{
 			SHOW_RESULT_BOX(
 				OUTPUT,
 				STR_R_NO_PC_T,
@@ -730,10 +815,13 @@ static void
 				NULL,
 				0
 			);
-			return ;
+		}
+		return ;
 		default:
+		{
 			SHOW_RESULT_BOX(OUTPUT, STR_R_NO_PC_T, STR_R_ERROR, LABEL, NULL, 0);
-			return ;
+		}
+		return ;
 	}
 }
 
@@ -768,32 +856,42 @@ static void
 	int				I;
 
 	memset(L, 0, sizeof(L));
+
 	if (RESULT != SVC_DONE && RESULT != SVC_DONE_USER)
 	{
 		if (!TELL_WHY)
-		{
 			return ; /* THE JOB ALREADY SAID WHY, IN THIS WINDOW */
-		}
+
 		switch (RESULT & 0XFF)
 		{
 			case (SVC_NO_SCM):
+			{
 				TEXT_ADDF(&OUTPUT, "  {r}%s{0}\n", LANG(STR_I_NO_SCM));
-				break ;
+			}
+			break ;
 			case (SVC_COPY_FAILED):
+			{
 				TEXT_ADDF(&OUTPUT, "  {r}%s{0}\n", LANG(STR_I_COPY_FAIL));
-				break ;
+			}
+			break ;
 			case (SVC_CREATE_FAILED):
+			{
 				TEXT_ADD(&OUTPUT, "  {r}");
 				TEXT_ADDF(&OUTPUT, LANG(STR_I_CREATE_FAIL),
 					(unsigned long)(RESULT >> 8));
 				TEXT_ADD(&OUTPUT, "{0}\n");
-				break ;
+			}
+			break ;
 			case (SVC_NOT_STARTED):
+			{
 				TEXT_ADDF(&OUTPUT, "  {r}%s{0}\n", LANG(STR_I_NOT_STARTED));
-				break ;
+			}
+			break ;
 			default:
+			{
 				TEXT_ADDF(&OUTPUT, "  {r}%s{0}\n", LANG(STR_I_NO_PERMISSION));
-				break ;
+			}
+			break ;
 		}
 	}
 	else if (O->INSTALL)
@@ -810,21 +908,21 @@ static void
 			LANG(STR_ADDRESS),
 			G_MY_IP ? ADDRESS : "?"
 		);
+
 		if (MY_NAME(NAME, sizeof(NAME)))
-		{
 			TEXT_ADDF(&L[COUNT++], "%-9s {y}%s{0}", LANG(STR_NAME), NAME);
-		}
+
 		TEXT_ADDF(&L[COUNT++], "%-9s {y}%s{0}", LANG(STR_CODE), CODE);
 		TEXT_ADDF(&L[COUNT++], "{d}%s{0}", LANG(STR_I_TAKEOVER));
+
 		if (RESULT == SVC_DONE_USER)
-		{
 			TEXT_ADDF(&L[COUNT++], "{d}%s{0}", LANG(STR_I_USER_UPGRADE));
-		}
+
 		TEXT_ADDF(&L[COUNT++], "{d}%s{0}", LANG(STR_I_REMOVE_HINT));
+
 		for (I = 0; I < COUNT; ++I)
-		{
 			LINES[I] = L[I].DATA;
-		}
+
 		BOX(&OUTPUT, LANG(STR_I_DONE_T), LINES, COUNT, "{G}", 0);
 	}
 	else
@@ -832,12 +930,13 @@ static void
 		LINES[0] = LANG(O->UNINSTALL ? STR_I_REMOVED : STR_I_OLD_REMOVED);
 		BOX(&OUTPUT, LANG(STR_I_DONE_T), LINES, 1, "{G}", 0);
 	}
+
 	SAY("\n");
 	SAY(OUTPUT.DATA);
+
 	for (I = 0; I < 7; ++I)
-	{
 		TEXT_FREE(&L[I]);
-	}
+
 	TEXT_FREE(&OUTPUT);
 }
 
@@ -845,13 +944,11 @@ static int
 	RUN_ADMIN_JOB(const struct S_OPTIONS *O)
 {
 	if (O->INSTALL)
-	{
 		return (SERVICE_INSTALL(O->CODE, O->NO_UPDATE));
-	}
+
 	if (O->UNINSTALL)
-	{
 		return (SERVICE_UNINSTALL());
-	}
+
 	return (SERVICE_REMOVE_OLD());
 }
 
@@ -875,27 +972,36 @@ static int
 
 	if (O->QUIET)
 	{
-		return (SERVICE_IS_ADMIN() ? RUN_ADMIN_JOB(O) : SVC_NO_PERMISSION);
+		if (SERVICE_IS_ADMIN())
+			return (RUN_ADMIN_JOB(O));
+		else
+			return (SVC_NO_PERMISSION);
 	}
+
 	if (O->INSTALL && !O->CODE[0])
 	{
 		SAYF("\n%s  {r}%s{0}\n", ERRORS, LANG(STR_I_NEEDS_CODE));
 		PRESS_ENTER(STR_PRESS_ENTER_CLOSE);
 		return (1);
 	}
+
 	SAY("\n");
 	TITLE_BOX(&OUTPUT, O->INSTALL ? LANG(STR_I_TITLE_INSTALL) :
 		O->UNINSTALL ? LANG(STR_I_TITLE_REMOVE) : LANG(STR_I_TITLE_OLD));
 	TEXT_ADD(&OUTPUT, "\n");
 	SAY(OUTPUT.DATA);
 	TEXT_FREE(&OUTPUT);
-	REMOVED_USER = O->UNINSTALL ? SERVICE_UNINSTALL_USER() : 0;
+
+	if (O->UNINSTALL)
+		REMOVED_USER = SERVICE_UNINSTALL_USER();
+	else
+		REMOVED_USER = 0;
+
 	if (O->UNINSTALL && !SERVICE_EXISTS())
 	{
 		if (!REMOVED_USER)
-		{
 			SAYF("  {d}%s{0}\n", LANG(STR_I_NOT_INSTALLED));
-		}
+
 		RESULT = SVC_DONE; /* NO FULL SERVER: NO ADMIN QUESTION */
 		SHOW_ADMIN_RESULT(O, RESULT, 0);
 	}
@@ -908,8 +1014,8 @@ static int
 	{
 		SAYF("  {y}%s{0}\n", LANG(O->INSTALL ? STR_I_PERMISSION_INSTALL :
 			STR_I_PERMISSION));
+
 		if (O->INSTALL)
-		{
 			snprintf(
 				PARAMETERS,
 				sizeof(PARAMETERS),
@@ -917,30 +1023,33 @@ static int
 				O->CODE,
 				O->NO_UPDATE ? " -noupdate" : ""
 			);
-		}
 		else
-		{
 			snprintf(PARAMETERS, sizeof(PARAMETERS), "-quiet %s",
 				O->UNINSTALL ? "-uninstall" : "-removeold");
-		}
+
 		if (O->LANGUAGE[0])
 		{
 			snprintf(EXTRA, sizeof(EXTRA), " -lang %.2s", O->LANGUAGE);
 			strcat(PARAMETERS, EXTRA);
 		}
+
 		RESULT = SERVICE_RELAUNCH_AS_ADMIN(PARAMETERS);
+
 		if (O->INSTALL && RESULT == SVC_DECLINED && !SERVICE_EXISTS())
 		{
 			RESULT = SERVICE_INSTALL_USER(O->CODE, O->NO_UPDATE);
 			SHOW_ADMIN_RESULT(O, RESULT, 0);
 		}
 		else
-		{
 			SHOW_ADMIN_RESULT(O, RESULT, 1);
-		}
 	}
+
 	PRESS_ENTER(STR_PRESS_ENTER_CLOSE);
-	return (RESULT == SVC_DONE || RESULT == SVC_DONE_USER ? 0 : 1);
+
+	if (RESULT == SVC_DONE || RESULT == SVC_DONE_USER)
+		return (0);
+	else
+		return (1);
 }
 
 /*
@@ -954,13 +1063,16 @@ static int
 	int	RESULT;
 
 	NAMED = ADDRESS_NAME(INPUT, LABEL, CAP);
+
 	if (NAMED)
 	{
 		SAY("  {d}");
 		SAYF(LANG(STR_LOOKING), LABEL);
 		SAY("{0}\n");
 	}
+
 	RESULT = PARSE_ADDRESS(INPUT, IP);
+
 	if (RESULT == 2)
 	{
 		SAY("  {r}");
@@ -968,15 +1080,16 @@ static int
 		SAY("{0}\n");
 		return (2);
 	}
+
 	if (RESULT != 0)
 	{
 		SAYF("  {r}%s{0}\n", LANG(STR_BAD_ADDRESS));
 		return (1);
 	}
+
 	if (!NAMED)
-	{
 		IP_SHORT(*IP, LABEL, CAP);
-	}
+
 	return (0);
 }
 
@@ -1001,52 +1114,63 @@ static int
 
 	SAY("\n");
 	memset(PCS, 0, sizeof(PCS));
+
 	if (FIND_PC(O->ADDRESS, &IP, PCS[0].LABEL, sizeof(PCS[0].LABEL)) != 0)
 	{
 		PRESS_ENTER(STR_PRESS_ENTER_CLOSE);
 		return (1);
 	}
-	PCS[0].CODE = O->CONNECT_CODE[0] ? atoi(O->CONNECT_CODE) : 0;
+
+	if (O->CONNECT_CODE[0])
+		PCS[0].CODE = atoi(O->CONNECT_CODE);
+	else
+		PCS[0].CODE = 0;
+
 	COUNT = 1 + O->NEXT_COUNT;
+
 	for (I = 1; I < COUNT; ++I)
 	{
 		snprintf(PCS[I].ADDRESS, sizeof(PCS[I].ADDRESS), "%s", O->NEXT[I - 1]);
 		snprintf(PCS[I].LABEL, sizeof(PCS[I].LABEL), "%s", O->NEXT[I - 1]);
-		PCS[I].CODE = O->NEXT_CODE[I - 1][0] ? atoi(O->NEXT_CODE[I - 1]) : 0;
+
+		if (O->NEXT_CODE[I - 1][0])
+			PCS[I].CODE = atoi(O->NEXT_CODE[I - 1]);
+		else
+			PCS[I].CODE = 0;
 	}
+
 	SAY("  {c}");
+
 	if (COUNT > 1)
 	{
 		for (I = 0; I + 1 < COUNT; ++I)
 		{
 			if (I)
-			{
 				TEXT_ADDF(&CHAIN, " %s ", SYM("→", "->"));
-			}
+
 			TEXT_ADDF(&CHAIN, "%s", PCS[I].LABEL);
 		}
+
 		SAYF(LANG(STR_VIA), PCS[COUNT - 1].LABEL, CHAIN.DATA);
 		TEXT_FREE(&CHAIN);
 	}
 	else
-	{
 		SAYF(LANG(PCS[0].CODE ? STR_CONNECTING : STR_WAITING), PCS[0].LABEL);
-	}
+
 	SAY("{0}\n");
 	G_HIDE_CONSOLE = 1;
 	R = VIEWER_CONNECT_VIA(IP, PCS, COUNT, &FAILED);
+
 	/*
 	# THE TEXT WINDOW WAS HIDDEN DURING THE SESSION. WHEN IT BELONGS TO A .BAT
 	# OR ANOTHER PROGRAM TOO, SHOW IT AGAIN: THAT ONE GOES ON AFTER US.
 	*/
 	if (GetConsoleWindow() && GetConsoleProcessList(PIDS, 4) > 1)
-	{
 		ShowWindow(GetConsoleWindow(), SW_SHOW);
-	}
+
 	if (R == CR_ENDED)
-	{
 		return (0);
-	}
+
 	if (R == CR_WRONG_CODE && FAILED + 1 < COUNT)
 	{
 		MORE[0] = LANG(STR_R_OLD_HOP); /* AN OLD INWAY TAKES IT FOR A CODE */
@@ -1060,9 +1184,8 @@ static int
 		);
 	}
 	else
-	{
 		SHOW_RESULT(&OUTPUT, R, PCS[FAILED].LABEL);
-	}
+
 	SAY("\n");
 	SAY(OUTPUT.DATA);
 	TEXT_FREE(&OUTPUT);
@@ -1081,6 +1204,7 @@ static int
 	char			INPUT[128];
 	char			DIGITS[8];
 	char			LABEL[64];
+	char			WAIT[48];
 	const char		*ARROW;
 	size_t			K;
 	size_t			N;
@@ -1089,38 +1213,43 @@ static int
 
 	TEXT_ADD(&NOTICE, ERRORS);
 	ARROW = SYM("►", ">");
+
 	for (;;)
 	{
 		DRAW_HOME();
+
 		if (NOTICE.LEN)
 		{
 			SAY("\n");
 			SAY(NOTICE.DATA);
 			NOTICE.LEN = 0;
 		}
+
 		/* 1) THE ADDRESS */
 		for (;;)
 		{
 			Q.LEN = 0;
 			TEXT_ADDF(&Q, "  {g}%s{0} {w}%s{0} ", ARROW, LANG(STR_ASK_ADDRESS));
 			ASK(Q.DATA, INPUT, sizeof(INPUT));
+
 			if (!INPUT[strspn(INPUT, " \t")])
-			{
 				continue ;
-			}
+
 			if (FIND_PC(INPUT, &IP, LABEL, sizeof(LABEL)) != 0)
-			{
 				continue ;
-			}
+
 			if (IP == G_MY_IP)
 			{
 				SAYF("  {r}%s{0}\n", LANG(STR_SELF_ADDRESS));
 				continue ;
 			}
+
 			break ;
 		}
+
 		/* 2) THE CODE, OR NOTHING TO ASK THEM */
 		CODE_ONLY = 0;
+
 		for (;;)
 		{
 			SAY("\n  {d}");
@@ -1131,36 +1260,47 @@ static int
 			ASK(Q.DATA, INPUT, sizeof(INPUT));
 			N = 0;
 			TYPED = 0;
+
 			for (K = 0; INPUT[K]; ++K)
 			{
 				if (INPUT[K] != ' ' && INPUT[K] != '\t')
-				{
 					TYPED = 1;
-				}
+
 				if (INPUT[K] >= '0' && INPUT[K] <= '9' && N < 7)
-				{
 					DIGITS[N++] = INPUT[K];
-				}
 			}
+
 			DIGITS[N] = '\0';
+
 			if (TYPED && N != 6)
 			{
 				SAYF("  {r}%s{0}\n", LANG(STR_CODE_6));
 				continue ;
 			}
+
 			SAY("\n  {c}");
 			SAYF(LANG(N ? STR_CONNECTING : STR_WAITING), LABEL);
 			SAY("{0}\n");
 			R = VIEWER_CONNECT(IP, N ? atoi(DIGITS) : 0, LABEL);
+
 			if (G_QUIT)
-			{
 				return (0); /* CTRL + C */
-			}
+
 			if (R == CR_WRONG_CODE)
 			{
 				SAYF("  {r}%s{0}\n", LANG(STR_WRONG_CODE_RETRY));
 				continue ;
 			}
+
+			if (R == CR_BANNED)
+			{
+				WAIT_TEXT(G_BAN_SECONDS, WAIT, sizeof(WAIT));
+				SAY("  {r}");
+				SAYF(LANG(STR_BANNED_RETRY), WAIT);
+				SAY("{0}\n");
+				continue ;
+			}
+
 			if (R == CR_NEED_CODE)
 			{
 				SAY("  {r}");
@@ -1169,8 +1309,10 @@ static int
 				CODE_ONLY = 1;
 				continue ;
 			}
+
 			break ;
 		}
+
 		/* 3) WHAT HAPPENED */
 		SHOW_RESULT(&NOTICE, R, LABEL);
 	}
@@ -1191,78 +1333,77 @@ int
 	CONSOLE_INIT();
 	LANG_INIT(NULL);
 	READ_OPTIONS(ARGC, ARGV, &O, &ERRORS);
+
 	if (O.LANGUAGE[0])
 	{
 		LANG_INIT(O.LANGUAGE);
 		ERRORS.LEN = 0; /* READ AGAIN, NOW IN THE CHOSEN LANGUAGE */
 		READ_OPTIONS(ARGC, ARGV, &O, &ERRORS);
 	}
+
 	/* BACKGROUND MODES: NO WINDOW OF THEIR OWN */
 	if (O.SERVICE)
-	{
 		return (SERVICE_RUN(O.CODE, O.NO_UPDATE));
-	}
+
 	if (O.SERVICE_SWAP)
-	{
 		return (SERVICE_SWAP());
-	}
+
 	if (WSAStartup(MAKEWORD(2, 2), &WD) != 0)
-	{
 		return (1);
-	}
+
+	/* BEFORE ANYTHING USES COM: EXPLORER MAY PASTE FROM US (VFILES.C) */
+	if (!O.NOTICE[0] && !O.ASK[0])
+		VF_INIT();
+
 	if (O.WORKER)
 	{
 		if (!O.CODE[0])
-		{
 			return (1);
-		}
+
 		G_CODE = atoi(O.CODE);
 		G_MY_IP = PICK_LOCAL_IP();
 		return (SERVICE_WORKER());
 	}
+
 	if (O.SERVE[0])
-	{
 		return (HOST_TAKE_OVER(O.SERVE)); /* THE ADMIN COPY OF ONE SESSION */
-	}
+
 	if (O.NOTICE[0])
-	{
 		return (HTMLUI_NOTICE(O.NOTICE)); /* 1 = DISCONNECT WAS CLICKED */
-	}
+
 	if (O.ASK[0])
 	{
 		/* 1 = ACCEPT */
 		return (HTMLUI_ASK(INVALID_SOCKET, O.ASK, O.TO[0] ? O.TO : NULL) == 1);
 	}
+
 	if (O.BACKGROUND)
 	{
 		if (!O.CODE[0])
-		{
 			return (1);
-		}
+
 		if (!O.HIDDEN && GetConsoleWindow())
-		{
 			return (RESTART_HIDDEN()); /* STARTED WITH A WINDOW AT SIGN-IN */
-		}
+
 		if (O.UPDATE_FINISH)
-		{
 			UPDATE_FINISH();
-		}
+
 		return (SERVICE_RUN_USER(O.CODE, O.NO_UPDATE));
 	}
+
 	CONSOLE_SETUP();
+
 	if (O.INSTALL && !O.CODE[0] && !ERRORS.LEN)
 	{
 		/* NO -P: KEEP THE CODE OF A SERVER THAT IS THERE, OR PICK ONE */
 		SERVICE_READ_INFO();
+
 		if (strlen(G_SVC_CODE) == 6)
-		{
 			snprintf(O.CODE, sizeof(O.CODE), "%s", G_SVC_CODE);
-		}
 		else
-		{
 			snprintf(O.CODE, sizeof(O.CODE), "%d", RANDOM_CODE());
-		}
 	}
+
 	if (O.INSTALL || O.UNINSTALL || O.REMOVE_OLD)
 	{
 		RESULT = ADMIN_JOB(&O, ERRORS.DATA ? ERRORS.DATA : "");
@@ -1270,17 +1411,20 @@ int
 		WSACleanup();
 		return (RESULT);
 	}
+
 	if (O.UPDATE_FINISH)
-	{
 		UPDATE_FINISH();
-	}
 	else if (!O.NO_UPDATE)
-	{
 		UPDATE_CHECK(); /* ENDS THIS PROCESS WHEN A NEWER ONE TAKES OVER */
-	}
+
 	VIEWER_INIT();
 	G_MY_IP = PICK_LOCAL_IP();
-	G_CODE = O.CODE[0] ? atoi(O.CODE) : RANDOM_CODE();
+
+	if (O.CODE[0])
+		G_CODE = atoi(O.CODE);
+	else
+		G_CODE = RANDOM_CODE();
+
 	if (O.CONNECT)
 	{
 		if (ERRORS.LEN)
@@ -1288,21 +1432,24 @@ int
 			SAY("\n");
 			SAY(ERRORS.DATA);
 		}
+
 		RESULT = CONNECT_ONCE(&O);
 		TEXT_FREE(&ERRORS);
 		WSACleanup();
 		return (RESULT);
 	}
+
 	SERVICE_READ_INFO(); /* BACKGROUND SHARING ON? THEN IT DOES THE SHARING */
+
 	if (!G_SVC_RUNNING)
-	{
 		HOST_START();
-	}
+
 	if (O.HELP)
 	{
 		SAYF("\n%s\n", LANG(STR_HELP));
 		PRESS_ENTER(STR_PRESS_ENTER);
 	}
+
 	RESULT = INTERACTIVE(ERRORS.DATA ? ERRORS.DATA : "");
 	TEXT_FREE(&ERRORS);
 	WSACleanup();

@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/11/28 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/09 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -17,8 +17,8 @@
 # 20.26.11.17. THE GITHUB RELEASE TAG STARTS WITH THE SAME DATE, ANYTHING MAY
 # FOLLOW ("20.26.11.17-MK1151"). THE UPDATER NEVER INSTALLS A RELEASE WITH AN
 # OLDER DATE; WHICH ONE IS NEWER IS DECIDED BY THE SHA-256 (SEE UPDATE.H).
-# THIS FILE IS ALSO READ BY THE RESOURCE COMPILER, SO IT ONLY HOLDS PLAIN
-# DEFINES.
+# RES/INWAY.RC HOLDS THE SAME VERSION AS PLAIN TEXT: A NEW VERSION CHANGES
+# BOTH.
 */
 
 #ifndef VERSION_H
@@ -27,9 +27,9 @@
 /* ************************* [v] RELEASE NUMBER [v] ************************* */
 #define INWAY_VERSION_A 20
 #define INWAY_VERSION_B 26
-#define INWAY_VERSION_C 11
-#define INWAY_VERSION_D 28
-#define INWAY_VERSION_TEXT "20.26.11.28"
+#define INWAY_VERSION_C 12
+#define INWAY_VERSION_D 9
+#define INWAY_VERSION_TEXT "20.26.12.09"
 /* ************************* [^] RELEASE NUMBER [^] ************************* */
 
 #ifdef _WIN64

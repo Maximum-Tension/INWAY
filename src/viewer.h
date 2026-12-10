@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/11/24 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/09 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -23,7 +23,8 @@
 # VIEWER_CONNECT_VIA() REACHES THE LAST OF SEVERAL PCS THROUGH THE ONES BEFORE
 # IT (-C 100.80.120.66 482382 2.253): PCS[0] IS AT IP, EVERY OTHER ONE IS
 # LOOKED UP BY THE PC BEFORE IT, ON ITS OWN NETWORK (SEE INWAY.H). *FAILED
-# SAYS WHICH PC THE RESULT IS ABOUT.
+# SAYS WHICH PC THE RESULT IS ABOUT. AFTER CR_BANNED, G_BAN_SECONDS SAYS HOW
+# LONG THAT PC TAKES NO TRIES FROM HERE.
 */
 
 #ifndef VIEWER_H
@@ -36,6 +37,7 @@
  */
 #include <windows.h>
 /******* """""""""""
+ * typedef	DWORD;
  * typedef	LONG;
  */
 #include <stdint.h>
@@ -54,6 +56,7 @@ struct	S_HOP
 
 extern volatile LONG	G_QUIT; /* CTRL + C WAS PRESSED DURING A SESSION */
 extern int				G_HIDE_CONSOLE; /* -C: HIDE THE TEXT WINDOW WHEN IN */
+extern DWORD			G_BAN_SECONDS; /* CR_BANNED: NO TRIES FOR THAT LONG */
 
 extern void				VIEWER_INIT(void);
 extern enum E_RESULT	VIEWER_CONNECT(

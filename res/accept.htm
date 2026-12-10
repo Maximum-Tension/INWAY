@@ -90,6 +90,18 @@ $("title").innerHTML = esc(A[1] || "%s").replace("%s", "<b>" + esc(WHO) + "</b>"
 $("line").innerText = A[2] || "";
 $("ok").innerText = A[3] || "Accept";
 $("no").innerText = A[4] || "Cancel";
+/* A long name ("100.80.120.66 - LAPTOP-D746JUV9") can make the title take
+   more lines: then the window grows, the text is never cut or covered. */
+try {
+	var H = parseInt(window.dialogHeight, 10) || 236;
+	var NEED = $("text").offsetTop + $("text").offsetHeight + 102;
+	if (NEED > H) {
+		var TOP = parseInt(window.dialogTop, 10);
+		window.dialogHeight = NEED + "px";
+		if (TOP) { window.dialogTop = Math.max(0, TOP - Math.round((NEED - H) / 2)) + "px"; }
+	}
+} catch (e) {}
+
 $("ok").onclick = function () { if (READY) { finish("accept"); } };
 $("no").onclick = function () { if (READY) { finish("cancel"); } };
 

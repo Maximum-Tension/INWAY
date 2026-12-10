@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/11/28 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/09 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -31,10 +31,11 @@
  * #define INWAY_MAGIC
  * #define INWAY_RELAY
  * #define INWAY_TILE
- * #define MSG_CLIP_ABORT
- * #define MSG_CLIP_TEXT
+ * #define IS_CLIP_MSG(T)
  * #define MSG_FRAME
  * #define MSG_INPUT
+ * #define MSG_NAME
+ * #define REPLY_BANNED
  * #define REPLY_BUSY
  * #define REPLY_DECLINED
  * #define REPLY_NEED_CODE
@@ -46,6 +47,7 @@
  * #define WIN32_LEAN_AND_MEAN
  * enum E_RESULT;
  * struct S_INPUT_MSG;
+ * struct S_MSG_HDR;
  * struct S_TILE_HDR;
  */
 #include <winsock2.h>
@@ -77,6 +79,7 @@
  * #define CS_VREDRAW
  * #define CTRL_BREAK_EVENT
  * #define CTRL_C_EVENT
+ * #define ComputerNameDnsHostname
  * #define CW_USEDEFAULT
  * #define DIB_RGB_COLORS
  * #define FALSE
@@ -188,6 +191,7 @@
  * int		ExcludeClipRect(HDC, int, int, int, int);
  * int		FillRect(HDC, const RECT *, HBRUSH);
  * BOOL		GetClientRect(HWND, LPRECT);
+ * BOOL		GetComputerNameExA(COMPUTER_NAME_FORMAT, LPSTR, LPDWORD);
  * HWND		GetConsoleWindow(void);
  * HWND		GetForegroundWindow(void);
  * SHORT	GetKeyState(int);
@@ -333,6 +337,8 @@
  */
 #include "viewer.h"
 /******* """"""""""
+ * struct S_HOP;
+ * DWORD			G_BAN_SECONDS;
  * enum E_RESULT	VIEWER_CONNECT(uint32_t, int32_t, const char *);
  * void				VIEWER_INIT(void);
  */
@@ -344,6 +350,7 @@
 /* **************************** [v] GLOBALS [v] ***************************** */
 volatile LONG			G_QUIT = 0;
 int						G_HIDE_CONSOLE = 0;
+DWORD					G_BAN_SECONDS = 0;
 static struct S_LINK	G__LINK__;
 static struct S_CLIP	*G__CLIP__ = NULL;
 static int				G__W__ = 0;
@@ -384,15 +391,26 @@ static RECT
 	int		DH;
 
 	GetClientRect(G__HWND__, &RC);
-	CW = RC.right > 1 ? RC.right : 1;
-	CH = RC.bottom > 1 ? RC.bottom : 1;
+
+	if (RC.right > 1)
+		CW = RC.right;
+	else
+		CW = 1;
+
+	if (RC.bottom > 1)
+		CH = RC.bottom;
+	else
+		CH = 1;
+
 	DW = CW;
 	DH = (int)((long long)CW * G__H__ / G__W__);
+
 	if (DH > CH)
 	{
 		DH = CH;
 		DW = (int)((long long)CH * G__W__ / G__H__);
 	}
+
 	D.left = (CW - DW) / 2;
 	D.top = (CH - DH) / 2;
 	D.right = D.left + DW;
@@ -408,12 +426,29 @@ static void
 	int		DH;
 
 	D = DEST_RECT();
-	DW = (D.right - D.left) > 1 ? D.right - D.left : 1;
-	DH = (D.bottom - D.top) > 1 ? D.bottom - D.top : 1;
+
+	if ((D.right - D.left) > 1)
+		DW = D.right - D.left;
+	else
+		DW = 1;
+
+	if ((D.bottom - D.top) > 1)
+		DH = D.bottom - D.top;
+	else
+		DH = 1;
+
 	*X = (int)((long long)(GET_X_LPARAM(LP) - D.left) * G__W__ / DW);
 	*Y = (int)((long long)(GET_Y_LPARAM(LP) - D.top) * G__H__ / DH);
-	*X = *X < 0 ? 0 : (*X >= G__W__ ? G__W__ - 1 : *X);
-	*Y = *Y < 0 ? 0 : (*Y >= G__H__ ? G__H__ - 1 : *Y);
+
+	if (*X < 0)
+		*X = 0;
+	else
+		*X = (*X >= G__W__ ? G__W__ - 1 : *X);
+
+	if (*Y < 0)
+		*Y = 0;
+	else
+		*Y = (*Y >= G__H__ ? G__H__ - 1 : *Y);
 }
 
 static void
@@ -485,89 +520,125 @@ static LRESULT CALLBACK
 	switch (MSG)
 	{
 		case (WM_PAINT):
+		{
 			PAINT(HWND_);
-			return (0);
+		}
+		return (0);
 		case (WM_ERASEBKGND):
-			return (1);
+		{}
+		return (1);
 		case (WM_TIMER):
-			if (G__NEED_SHARP__ &&
-				GetTickCount() - (DWORD)G__LAST_MOVING__ >= 250)
+		{
+			if (
+				G__NEED_SHARP__ &&
+				GetTickCount() - (DWORD)G__LAST_MOVING__ >= 250
+			)
 			{
 				InterlockedExchange(&G__NEED_SHARP__, 0);
 				InvalidateRect(HWND_, NULL, FALSE);
 			}
-			return (0);
+		}
+		return (0);
 		case (WM_MOUSEMOVE):
+		{
 			TO_HOST(LP, &X, &Y);
 			SEND_INPUT_MSG(IN_MOVE, X, Y, 0);
-			return (0);
+		}
+		return (0);
 		case (WM_LBUTTONDOWN):
 		case (WM_LBUTTONUP):
 		case (WM_RBUTTONDOWN):
 		case (WM_RBUTTONUP):
 		case (WM_MBUTTONDOWN):
 		case (WM_MBUTTONUP):
-			BUTTON = (MSG == WM_LBUTTONDOWN || MSG == WM_LBUTTONUP) ? 0 :
-				(MSG == WM_RBUTTONDOWN || MSG == WM_RBUTTONUP) ? 1 : 2;
-			DOWN = (MSG == WM_LBUTTONDOWN || MSG == WM_RBUTTONDOWN ||
-				MSG == WM_MBUTTONDOWN);
+		{
+			if (MSG == WM_LBUTTONDOWN || MSG == WM_LBUTTONUP)
+				BUTTON = 0;
+			else if (MSG == WM_RBUTTONDOWN || MSG == WM_RBUTTONUP)
+				BUTTON = 1;
+			else
+				BUTTON = 2;
+
+			DOWN = (
+				MSG == WM_LBUTTONDOWN ||
+				MSG == WM_RBUTTONDOWN ||
+				MSG == WM_MBUTTONDOWN
+			);
 			TO_HOST(LP, &X, &Y);
 			SEND_INPUT_MSG(IN_MOVE, X, Y, 0);
 			SEND_INPUT_MSG(IN_BUTTON, BUTTON, DOWN, 0);
+
 			if (DOWN)
-			{
 				SetCapture(HWND_);
-			}
 			else
-			{
 				ReleaseCapture();
-			}
-			return (0);
+		}
+		return (0);
 		case (WM_MOUSEWHEEL):
+		{
 			SEND_INPUT_MSG(IN_WHEEL, GET_WHEEL_DELTA_WPARAM(WP), 0, 0);
-			return (0);
+		}
+		return (0);
 		case (WM_COMMAND):
+		{
 			if (LOWORD(WP) == ID_SEND_CAD)
-			{
 				SEND_INPUT_MSG(IN_SAS, 0, 0, 0);
-			}
-			return (0);
-		case (WM_SYSCHAR): /* NO BEEP, NO MENU ON ALT + LETTER */
-			return (0);
+		}
+		return (0);
+		case (WM_SYSCHAR):
+		{
+			/* NO BEEP, NO MENU ON ALT + LETTER */
+		}
+		return (0);
 		case (WM_KEYDOWN):
 		case (WM_SYSKEYDOWN):
 		case (WM_KEYUP):
 		case (WM_SYSKEYUP):
+		{
 			DOWN = (MSG == WM_KEYDOWN || MSG == WM_SYSKEYDOWN);
+
 			/* CTRL + ALT + END = CTRL + ALT + DEL ON THE OTHER PC */
-			if (WP == VK_END && GetKeyState(VK_CONTROL) < 0 &&
-				GetKeyState(VK_MENU) < 0)
+			if (
+				WP == VK_END &&
+				GetKeyState(VK_CONTROL) < 0 &&
+				GetKeyState(VK_MENU) < 0
+			)
 			{
 				if (DOWN)
-				{
 					SEND_INPUT_MSG(IN_SAS, 0, 0, 0);
-				}
+
 				return (0);
 			}
+
 			/* CTRL + V, SHIFT + INSERT: A COPY MADE A MOMENT AGO GOES FIRST */
-			if (DOWN && ((WP == 'V' && GetKeyState(VK_CONTROL) < 0) ||
-				(WP == VK_INSERT && GetKeyState(VK_SHIFT) < 0)))
-			{
+			if (
+				DOWN &&
+				(
+					(WP == 'V' && GetKeyState(VK_CONTROL) < 0) ||
+					(WP == VK_INSERT && GetKeyState(VK_SHIFT) < 0)
+				)
+			)
 				CLIP_FLUSH(G__CLIP__);
-			}
+
 			SEND_INPUT_MSG(IN_KEY, (int)WP, DOWN, (int)((LP >> 24) & 1));
-			return (0);
-		case (WM_APP): /* THE OTHER SIDE HUNG UP */
+		}
+		return (0);
+		case (WM_APP):
+		{
+			/* THE OTHER SIDE HUNG UP */
 			if (!G_QUIT)
-			{
 				MESSAGE_BOX(HWND_, STR_V_REMOTE_CLOSED);
-			}
+
 			DestroyWindow(HWND_);
-			return (0);
+		}
+		return (0);
 		case (WM_DESTROY):
+		{
 			PostQuitMessage(0);
-			return (0);
+		}
+		return (0);
 	}
+
 	return (DefWindowProcW(HWND_, MSG, WP, LP));
 }
 
@@ -587,14 +658,18 @@ static LRESULT CALLBACK
 	if (CODE == HC_ACTION && G__HWND__ && GetForegroundWindow() == G__HWND__)
 	{
 		K = (KBDLLHOOKSTRUCT *)LP;
-		if ((K->vkCode == VK_LWIN || K->vkCode == VK_RWIN) &&
-			!(K->flags & LLKHF_INJECTED))
+
+		if (
+			(K->vkCode == VK_LWIN || K->vkCode == VK_RWIN) &&
+			!(K->flags & LLKHF_INJECTED)
+		)
 		{
 			DOWN = (WP == WM_KEYDOWN || WP == WM_SYSKEYDOWN);
 			SEND_INPUT_MSG(IN_KEY, (int)K->vkCode, DOWN, 1);
 			return (1);
 		}
 	}
+
 	return (CallNextHookEx(G__HOOK__, CODE, WP, LP));
 }
 
@@ -608,6 +683,7 @@ static BOOL WINAPI
 		PostMessageW(G__HWND__, WM_CLOSE, 0, 0);
 		return (TRUE);
 	}
+
 	return (FALSE);
 }
 /*   /\   #==========================================================#   /\   */
@@ -652,9 +728,8 @@ static int
 	int					Y1;
 
 	if (SIZE < 4)
-	{
 		return (0);
-	}
+
 	memcpy(&COUNT, DATA, 4);
 	POS = 4;
 	OK = 1;
@@ -664,6 +739,7 @@ static int
 	X1 = 0;
 	Y1 = 0;
 	EnterCriticalSection(&G__FB_LOCK__);
+
 	for (T = 0; T < COUNT && OK; ++T)
 	{
 		if (POS + sizeof(TH) > SIZE)
@@ -671,14 +747,22 @@ static int
 			OK = 0;
 			break ;
 		}
+
 		memcpy(&TH, DATA + POS, sizeof(TH));
 		POS += sizeof(TH);
-		if (!TH.W || !TH.H || TH.X + TH.W > G__W__ || TH.Y + TH.H > G__H__ ||
-			POS + TH.LEN > SIZE)
+
+		if (
+			!TH.W ||
+			!TH.H ||
+			TH.X + TH.W > G__W__ ||
+			TH.Y + TH.H > G__H__ ||
+			POS + TH.LEN > SIZE
+		)
 		{
 			OK = 0;
 			break ;
 		}
+
 		if (TH.KIND == TILE_JPEG)
 		{
 			/* A BROKEN JPEG ONLY LEAVES AN OLD PATCH: THE SHARP COPY FOLLOWS */
@@ -694,11 +778,8 @@ static int
 			MOVING = 1;
 		}
 		else if (TH.W > INWAY_TILE || TH.H > INWAY_TILE)
-		{
 			OK = 0;
-		}
 		else
-		{
 			OK = DECODE_TILE(
 				DATA + POS,
 				TH.LEN,
@@ -707,23 +788,33 @@ static int
 				TH.W,
 				TH.H
 			);
-		}
+
 		POS += TH.LEN;
-		X0 = TH.X < X0 ? TH.X : X0;
-		Y0 = TH.Y < Y0 ? TH.Y : Y0;
-		X1 = TH.X + TH.W > X1 ? TH.X + TH.W : X1;
-		Y1 = TH.Y + TH.H > Y1 ? TH.Y + TH.H : Y1;
+
+		if (TH.X < X0)
+			X0 = TH.X;
+
+		if (TH.Y < Y0)
+			Y0 = TH.Y;
+
+		if (TH.X + TH.W > X1)
+			X1 = TH.X + TH.W;
+
+		if (TH.Y + TH.H > Y1)
+			Y1 = TH.Y + TH.H;
 	}
+
 	LeaveCriticalSection(&G__FB_LOCK__);
+
 	if (MOVING)
 	{
 		InterlockedExchange(&G__LAST_MOVING__, (LONG)GetTickCount());
 		InterlockedExchange(&G__NEED_SHARP__, 1);
 	}
+
 	if (OK && X1 > X0 && Y1 > Y0)
-	{
 		INVALIDATE(X0, Y0, X1, Y1);
-	}
+
 	return (OK);
 }
 
@@ -741,31 +832,29 @@ static DWORD WINAPI
 	(void)PARAMETER;
 	HAVE_JPEG = JPEG_OPEN(&JPEG);
 	MAX = (uint32_t)((size_t)G__W__ * (size_t)G__H__ * 5 + (1 << 20));
+
 	if (MAX < CLIP_MAX_TEXT + CLIP_CHUNK + 64)
-	{
 		MAX = CLIP_MAX_TEXT + CLIP_CHUNK + 64;
-	}
+
 	BUFFER = NULL;
 	CAP = 0;
+
 	while (RECV_MSG(G__LINK__.S, &TYPE, &BUFFER, &SIZE, &CAP, MAX))
 	{
 		if (TYPE == MSG_FRAME)
 		{
 			if (!SHOW_FRAME(&JPEG, BUFFER, SIZE))
-			{
 				break ;
-			}
 		}
-		else if (TYPE >= MSG_CLIP_TEXT && TYPE <= MSG_CLIP_ABORT)
-		{
+		else if (IS_CLIP_MSG(TYPE))
 			CLIP_RECEIVE(G__CLIP__, TYPE, BUFFER, SIZE);
-		}
 	}
+
 	free(BUFFER);
+
 	if (HAVE_JPEG)
-	{
 		JPEG_CLOSE(&JPEG);
-	}
+
 	PostMessageW(G__HWND__, WM_APP, 0, 0);
 	return (0);
 }
@@ -802,46 +891,72 @@ static enum E_RESULT
 	int		N;
 
 	/* THE OTHER PC MAY FIRST ASK FOR ACCEPT, THEN FOR ADMIN RIGHTS */
-	TIMEOUT = CODE ? (INWAY_ADMIN_SECONDS + 30) * 1000 :
-		(INWAY_ASK_SECONDS + INWAY_ADMIN_SECONDS + 30) * 1000;
+	if (CODE)
+		TIMEOUT = (INWAY_ADMIN_SECONDS + 30) * 1000;
+	else
+		TIMEOUT = (INWAY_ASK_SECONDS + INWAY_ADMIN_SECONDS + 30) * 1000;
+
 	setsockopt(S, SOL_SOCKET, SO_RCVTIMEO, (char *)&TIMEOUT, sizeof(TIMEOUT));
 	GOT = 0;
 	N = 0;
+
 	while (GOT < 12)
 	{
 		N = recv(S, (char *)HELLO + GOT, 12 - GOT, 0);
+
 		if (N <= 0)
-		{
 			break ;
-		}
+
 		GOT += N;
 	}
+
 	if (GOT < 12)
 	{
-		return ((N < 0 && WSAGetLastError() == WSAETIMEDOUT) ?
-			CR_NO_ANSWER : CR_DROPPED);
+		if (N < 0 && WSAGetLastError() == WSAETIMEDOUT)
+			return (CR_NO_ANSWER);
+		else
+			return (CR_DROPPED);
 	}
+
 	if (HELLO[0] != INWAY_MAGIC)
-	{
 		return (CR_VERSION);
-	}
+
 	switch (HELLO[1])
 	{
-		case (REPLY_DECLINED): return (CR_DECLINED);
-		case (REPLY_BUSY): return (CR_BUSY);
-		case (REPLY_WRONG_CODE): return (CR_WRONG_CODE);
-		case (REPLY_NEED_CODE): return (CR_NEED_CODE);
-		case (REPLY_UPDATING): return (CR_UPDATING);
-		case (REPLY_NO_PC): return (CR_NO_PC);
+		case (REPLY_DECLINED):
+		{}
+		return (CR_DECLINED);
+		case (REPLY_BUSY):
+		{}
+		return (CR_BUSY);
+		case (REPLY_WRONG_CODE):
+		{}
+		return (CR_WRONG_CODE);
+		case (REPLY_NEED_CODE):
+		{}
+		return (CR_NEED_CODE);
+		case (REPLY_UPDATING):
+		{}
+		return (CR_UPDATING);
+		case (REPLY_NO_PC):
+		{}
+		return (CR_NO_PC);
+		case (REPLY_BANNED):
+		{
+			if (HELLO[2] > 0)
+				G_BAN_SECONDS = (DWORD)HELLO[2];
+			else
+				G_BAN_SECONDS = 1;
+		}
+		return (CR_BANNED);
 	}
+
 	if (HELLO[1] == REPLY_RELAY_OK)
-	{
 		return (CR_ENDED); /* A PC IN BETWEEN: GO_THROUGH() LOOKS AT IT */
-	}
+
 	if (HELLO[1] < 0 || HELLO[2] <= 0 || HELLO[1] > 16384 || HELLO[2] > 16384)
-	{
 		return (CR_ERROR);
-	}
+
 	TIMEOUT = 0;
 	setsockopt(S, SOL_SOCKET, SO_RCVTIMEO, (char *)&TIMEOUT, sizeof(TIMEOUT));
 	return (CR_ENDED);
@@ -864,8 +979,15 @@ static HWND
 	SystemParametersInfoW(SPI_GETWORKAREA, 0, &WA, 0);
 	SX = 0.9 * (WA.right - WA.left) / G__W__;
 	SY = 0.9 * (WA.bottom - WA.top) / G__H__;
-	SCALE = SX < SY ? SX : SY;
-	SCALE = SCALE > 1.0 ? 1.0 : SCALE;
+
+	if (SX < SY)
+		SCALE = SX;
+	else
+		SCALE = SY;
+
+	if (SCALE > 1.0)
+		SCALE = 1.0;
+
 	R.left = 0;
 	R.top = 0;
 	R.right = (LONG)(G__W__ * SCALE);
@@ -890,14 +1012,47 @@ static HWND
 		GetModuleHandleW(NULL),
 		NULL
 	);
+
 	if (WINDOW)
-	{
 		SetTimer(WINDOW, 1, 100, NULL); /* SMOOTH REDRAW WHEN STILL */
-	}
+
 	free(WIDE_TITLE);
 	free(WIDE_MENU);
 	TEXT_FREE(&TITLE);
 	return (WINDOW);
+}
+
+/*
+# THE CODE, AND RIGHT BEHIND IT THIS PC'S NAME AS AN MSG_NAME MESSAGE, SO THE
+# OTHER SIDE CAN SAY WHO IS THERE (SEE INWAY.H). ONE SEND: AN OLDER INWAY
+# THERE SKIPS THE NAME LIKE ANY MESSAGE IT DOES NOT KNOW.
+*/
+static int
+	SEND_CODE(SOCKET S, int32_t CODE)
+{
+	struct S_MSG_HDR	HDR;
+	uint8_t				PACKET[4 + sizeof(struct S_MSG_HDR) + 64];
+	char				NAME[64];
+	DWORD				SIZE;
+
+	SIZE = sizeof(NAME);
+
+	if (!GetComputerNameExA(ComputerNameDnsHostname, NAME, &SIZE))
+		SIZE = 0;
+
+	if (SIZE >= sizeof(NAME))
+		SIZE = 0;
+
+	memcpy(PACKET, &CODE, 4);
+
+	if (!SIZE)
+		return (SEND_ALL(S, PACKET, 4));
+
+	HDR.TYPE = MSG_NAME;
+	HDR.BYTES = SIZE;
+	memcpy(PACKET + 4, &HDR, sizeof(HDR));
+	memcpy(PACKET + 4 + sizeof(HDR), NAME, SIZE);
+	return (SEND_ALL(S, PACKET, (int)(4 + sizeof(HDR) + SIZE)));
 }
 
 /*
@@ -915,41 +1070,45 @@ static enum E_RESULT
 	for (I = 0; I + 1 < COUNT; ++I)
 	{
 		*FAILED = I;
+
 		if (!PCS[I].CODE)
 		{
 			SAY("  {c}");
 			SAYF(LANG(STR_WAITING), PCS[I].LABEL);
 			SAY("{0}\n");
 		}
+
 		REQUEST[0] = INWAY_RELAY;
 		REQUEST[1] = PCS[I].CODE;
 		REQUEST[2] = (int32_t)strlen(PCS[I + 1].ADDRESS);
-		if (!SEND_ALL(S, REQUEST, sizeof(REQUEST)) ||
-			!SEND_ALL(S, PCS[I + 1].ADDRESS, REQUEST[2]))
-		{
+
+		if (
+			!SEND_ALL(S, REQUEST, sizeof(REQUEST)) ||
+			!SEND_ALL(S, PCS[I + 1].ADDRESS, REQUEST[2])
+		)
 			return (CR_DROPPED);
-		}
+
 		RESULT = READ_HELLO(S, PCS[I].CODE, HELLO);
+
 		if (RESULT == CR_NO_PC)
-		{
 			*FAILED = I + 1; /* THIS PC COULD NOT FIND OR REACH THE NEXT ONE */
-		}
+
 		if (RESULT != CR_ENDED)
-		{
 			return (RESULT);
-		}
+
 		if (HELLO[1] != REPLY_RELAY_OK)
-		{
 			return (CR_VERSION);
-		}
 	}
+
 	*FAILED = COUNT - 1;
+
 	if (COUNT > 1 && !PCS[COUNT - 1].CODE)
 	{
 		SAY("  {c}");
 		SAYF(LANG(STR_WAITING), PCS[COUNT - 1].LABEL);
 		SAY("{0}\n");
 	}
+
 	return (CR_ENDED);
 }
 
@@ -995,59 +1154,76 @@ enum E_RESULT
 	CODE = PCS[COUNT - 1].CODE;
 	LABEL = PCS[COUNT - 1].LABEL;
 	AGAIN = 1;
+
 	for (I = 0; I + 1 < COUNT; ++I)
-	{
 		AGAIN = AGAIN && PCS[I].CODE;
-	}
+
 	UPDATING = 0;
 	*FAILED = 0;
+
 	for (TRY = 0; ; ++TRY)
 	{
 		if (UPDATING)
-		{
 			Sleep(3000);
-		}
+
 		S = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+
 		if (S == INVALID_SOCKET)
-		{
 			return (CR_ERROR);
-		}
+
 		*FAILED = 0;
+
 		if (!NET_CONNECT(S, IP))
 		{
 			closesocket(S);
+
 			if (UPDATING && TRY < 30)
-			{
 				continue ; /* IT IS STILL RESTARTING */
-			}
-			return (UPDATING ? CR_UPDATING : CR_NO_PC);
+
+			if (UPDATING)
+				return (CR_UPDATING);
+			else
+				return (CR_NO_PC);
 		}
+
 		RESULT = GO_THROUGH(S, PCS, COUNT, FAILED);
+
 		if (RESULT == CR_ENDED)
 		{
-			RESULT = SEND_ALL(S, &CODE, 4) ? READ_HELLO(S, CODE, HELLO) :
-				CR_DROPPED;
+			if (SEND_CODE(S, CODE))
+				RESULT = READ_HELLO(S, CODE, HELLO);
+			else
+				RESULT = CR_DROPPED;
 		}
-		if ((RESULT == CR_UPDATING || (UPDATING && RESULT == CR_DROPPED)) &&
-			TRY < 30 && AGAIN)
+
+		if (
+			(RESULT == CR_UPDATING || (UPDATING && RESULT == CR_DROPPED)) &&
+			TRY < 30 &&
+			AGAIN
+		)
 		{
 			closesocket(S);
+
 			if (!UPDATING)
 			{
 				SAY("  {c}");
 				SAYF(LANG(STR_UPDATING_WAIT), PCS[*FAILED].LABEL);
 				SAY("{0}\n");
 			}
+
 			UPDATING = 1;
 			continue ;
 		}
+
 		break ;
 	}
+
 	if (RESULT != CR_ENDED)
 	{
 		closesocket(S);
 		return (RESULT);
 	}
+
 	G__W__ = HELLO[1];
 	G__H__ = HELLO[2];
 	NO_DELAY = TRUE;
@@ -1068,11 +1244,13 @@ enum E_RESULT
 	);
 	free(G__FB__);
 	G__FB__ = (uint32_t *)calloc((size_t)G__W__ * (size_t)G__H__, 4);
+
 	if (!G__FB__)
 	{
 		closesocket(S);
 		return (CR_ERROR);
 	}
+
 	memset(&G__BI__, 0, sizeof(G__BI__));
 	G__BI__.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
 	G__BI__.bmiHeader.biWidth = G__W__;
@@ -1092,28 +1270,33 @@ enum E_RESULT
 	);
 	SAYF("  {g}%s %s{0}\n", SYM("●", "*"), LANG(STR_CONNECTED));
 	SAYF("  {d}%s{0}\n", LANG(STR_CONNECTED_HINT));
+
 	if (G_HIDE_CONSOLE && GetConsoleWindow())
-	{
 		ShowWindow(GetConsoleWindow(), SW_HIDE); /* ONLY THE SCREEN STAYS */
-	}
+
 	T = CreateThread(NULL, 0, RECV_THREAD, NULL, 0, NULL);
+
 	while (GetMessageW(&MSG_, NULL, 0, 0) > 0)
 	{
 		TranslateMessage(&MSG_);
 		DispatchMessageW(&MSG_);
 	}
+
 	if (G__HOOK__)
 	{
 		UnhookWindowsHookEx(G__HOOK__);
 		G__HOOK__ = NULL;
 	}
+
 	shutdown(S, SD_BOTH);
 	closesocket(S);
+
 	if (T)
 	{
 		WaitForSingleObject(T, 3000);
 		CloseHandle(T);
 	}
+
 	CLIP_STOP(G__CLIP__);
 	G__CLIP__ = NULL;
 	LINK_FREE(&G__LINK__);
