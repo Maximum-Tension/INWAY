@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/14 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -18,8 +18,9 @@
 |*|__________________________________________________________________________|*|
 |*|             ________                                                     |*|
 |*| EVERYTHING THAT IS BUILT INTO INWAY.EXE BESIDES THE CODE: THE ICON, THE  |*|
-|*| MANIFEST, THE TWO HTML POPUP PAGES AND THE VERSION DETAILS WINDOWS SHOWS |*|
-|*| IN THE FILE'S PROPERTIES, IN ENGLISH AND TURKISH.                        |*|
+|*| MANIFEST, THE TWO HTML POPUP PAGES, THE VERSION DETAILS WINDOWS SHOWS IN |*|
+|*| THE FILE'S PROPERTIES AND THE WORDS EVENT VIEWER SHOWS FOR INWAY'S       |*|
+|*| EVENTS, IN ENGLISH AND TURKISH.                                          |*|
 |*| THE MANIFEST ASKS FOR ADMIN RIGHTS ON START ("HIGHESTAVAILABLE"): ON AN  |*|
 |*| ADMIN ACCOUNT WINDOWS SHOWS ITS YES / NO PROMPT AND INWAY CAN THEN       |*|
 |*| CONTROL ADMIN WINDOWS TOO. ON A LIMITED ACCOUNT IT STARTS NORMALLY.      |*|
@@ -49,8 +50,8 @@ BANNER.HTM	23	"banner.htm"
 
 /* ************************ [v] VERSION DETAILS [v] ************************* */
 1 VERSIONINFO
-FILEVERSION 20,26,12,12
-PRODUCTVERSION 20,26,12,12
+FILEVERSION 20,26,12,14
+PRODUCTVERSION 20,26,12,14
 FILEOS 0x40004
 FILETYPE 0x1
 {
@@ -70,10 +71,10 @@ BLOCK "StringFileInfo"
 		VALUE "LegalCopyright", "© 2026 Teoman Deniz"
 		VALUE "CopyrightOwner", "Maximum Tension Lab."
 		VALUE "CopyrightNotice", "© 2026 Maximum Tension Lab."
-		VALUE "Build", "12"
-		VALUE "BuildDate", "2026-12-12"
-		VALUE "FileVersion", "20.26.12.12"
-		VALUE "ProductVersion", "20.26.12.12"
+		VALUE "Build", "14"
+		VALUE "BuildDate", "2026-12-14"
+		VALUE "FileVersion", "20.26.12.14"
+		VALUE "ProductVersion", "20.26.12.14"
 		VALUE "Debugger", "0"
 		VALUE "SupportedOS", "Windows 10, Windows 11"
 		VALUE "URL", "https://maximum-tension.com"
@@ -94,10 +95,10 @@ BLOCK "StringFileInfo"
 		VALUE "LegalCopyright", "© 2026 Teoman Deniz"
 		VALUE "CopyrightOwner", "Maximum Tension Lab."
 		VALUE "CopyrightNotice", "© 2026 Maximum Tension Lab."
-		VALUE "Build", "12"
-		VALUE "BuildDate", "2026-12-12"
-		VALUE "FileVersion", "20.26.12.12"
-		VALUE "ProductVersion", "20.26.12.12"
+		VALUE "Build", "14"
+		VALUE "BuildDate", "2026-12-14"
+		VALUE "FileVersion", "20.26.12.14"
+		VALUE "ProductVersion", "20.26.12.14"
 		VALUE "Debugger", "0"
 		VALUE "SupportedOS", "Windows 10, Windows 11"
 		VALUE "URL", "https://maximum-tension.com"
@@ -111,3 +112,76 @@ BLOCK "VarFileInfo"
 }
 }
 /* ************************ [^] VERSION DETAILS [^] ************************* */
+
+/* ************************** [v] EVENT TEXTS [v] *************************** */
+/*
+# THE WORDS EVENT VIEWER SHOWS FOR INWAY'S EVENTS (SRC/EVENTLOG.H): %1 IS THE
+# OTHER PC'S ADDRESS, %2 ITS NAME, %3 THE DETAIL. IT IS A MESSAGE TABLE WRITTEN
+# OUT BY HAND, SO NO MESSAGE COMPILER IS NEEDED: ONE BLOCK (THE FIRST AND LAST
+# ID, WHERE ITS TEXTS START), THEN EVERY TEXT AS ITS SIZE IN BYTES, 1 (UTF-16)
+# AND THE TEXT, ENDING IN 0 AND FILLED UP TO A MULTIPLE OF 4 BYTES. A CHANGED
+# TEXT NEEDS ITS SIZE AGAIN: 4 + 2 BYTES FOR EVERY CHARACTER, \R\N AND \0.
+# TURKISH LETTERS ARE \X ESCAPES: IN RAW DATA THE RESOURCE COMPILER DOES NOT
+# TURN UTF-8 INTO UTF-16.
+*/
+LANGUAGE 0x09, 0x01
+1 11 /* 11 = RT_MESSAGETABLE, ENGLISH */
+{
+	1L, 1000L, 1007L, 16L, /* ONE BLOCK: IDS 1000 TO 1007, TEXTS AT BYTE 16 */
+	/* 1000 */
+	136, 1,
+		L"%2 (%1) connected with the code and is now controlling this PC.",
+		L"\r\n\0",
+	/* 1001 */
+	128, 1, L"%2 (%1) was let in (Accept) and is now controlling this PC.",
+		L"\r\n\0",
+	/* 1002 */
+	116, 1, L"%2 (%1) stopped controlling this PC after %3 seconds.",
+		L"\r\n\0",
+	/* 1003 */
+	64, 1, L"%2 (%1) typed a wrong code.", L"\r\n\0",
+	/* 1004 */
+	132, 1, L"%2 (%1) is banned for %3 seconds after too many wrong codes.",
+		L"\r\n\0\0",
+	/* 1005 */
+	56, 1, L"%2 (%1) was not let in.", L"\r\n\0",
+	/* 1006 */
+	96, 1, L"%1 is not on the -allow list: not answered.", L"\r\n\0",
+	/* 1007 */
+	80, 1, L"%2 (%1) went through this PC to %3.", L"\r\n\0"
+}
+
+LANGUAGE 0x1F, 0x01
+1 11 /* TURKISH */
+{
+	1L, 1000L, 1007L, 16L, /* ONE BLOCK: IDS 1000 TO 1007, TEXTS AT BYTE 16 */
+	/* 1000 */
+	136, 1, L"%2 (%1) kodla ba", L"\x011F", L"land", L"\x0131", L" ve ",
+		L"\x015F", L"u an bu bilgisayar", L"\x0131", L" kontrol ediyor.",
+		L"\r\n\0\0",
+	/* 1001 */
+	148, 1, L"%2 (%1) i", L"\x00E7", L"eri al", L"\x0131", L"nd", L"\x0131",
+		L" (Kabul) ve ", L"\x015F", L"u an bu bilgisayar", L"\x0131",
+		L" kontrol ediyor.", L"\r\n\0\0",
+	/* 1002 */
+	128, 1, L"%2 (%1) %3 saniye sonra bu bilgisayar", L"\x0131",
+		L"n kontrol", L"\x00FC", L"n", L"\x00FC", L" b", L"\x0131", L"rakt",
+		L"\x0131", L".", L"\r\n\0",
+	/* 1003 */
+	60, 1, L"%2 (%1) yanl", L"\x0131", L"\x015F", L" kod girdi.", L"\r\n\0",
+	/* 1004 */
+	128, 1, L"%2 (%1) ", L"\x00E7", L"ok fazla yanl", L"\x0131", L"\x015F",
+		L" kod y", L"\x00FC", L"z", L"\x00FC", L"nden %3 saniye engellendi.",
+		L"\r\n\0",
+	/* 1005 */
+	56, 1, L"%2 (%1) i", L"\x00E7", L"eri al", L"\x0131", L"nmad", L"\x0131",
+		L".", L"\r\n\0",
+	/* 1006 */
+	96, 1, L"%1 -allow listesinde yok: cevap verilmedi.", L"\r\n\0\0",
+	/* 1007 */
+	116, 1, L"%2 (%1) bu bilgisayar", L"\x0131", L"n ", L"\x00FC",
+		L"zerinden %3 adresine ge", L"\x00E7", L"ti.", L"\r\n\0\0"
+}
+
+LANGUAGE 0x09, 0x01
+/* ************************** [^] EVENT TEXTS [^] *************************** */

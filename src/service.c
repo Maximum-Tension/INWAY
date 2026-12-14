@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/14 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -439,6 +439,11 @@
  * void		UPDATE_SERVICE_LOOP(HANDLE);
  * DWORD	UPDATE_USER_THREAD(LPVOID);
  */
+#include "eventlog.h"
+/******* """"""""""""
+ * void	EVENT_SOURCE_REMOVE(const WCHAR *);
+ * void	EVENT_SOURCE_SETUP(const WCHAR *);
+ */
 /* **************************** [^] INCLUDES [^] **************************** */
 
 /* ***************************** [v] NAMES [v] ****************************** */
@@ -800,7 +805,8 @@ static void
 # PORT (NET.C). THE INSTALL RULE ONLY LETS TCP IN, SO THE SERVICE ADDS THIS
 # ONE EVERY TIME IT STARTS: ALSO A SERVICE INSTALLED BY AN OLDER INWAY GETS
 # IT, AND IT ALWAYS NAMES THE EXE THAT RUNS NOW. IT RUNS IN ITS OWN THREAD,
-# SO THE SCREEN SHARING DOES NOT WAIT FOR NETSH.
+# SO THE SCREEN SHARING DOES NOT WAIT FOR NETSH. THE "INWAY" SOURCE OF THE
+# EVENT LOG IS SET UP HERE THE SAME WAY (EVENTLOG.C).
 */
 static DWORD WINAPI
 	ALLOW_NAME_LOOKUP(LPVOID PARAMETER)
@@ -813,6 +819,7 @@ static DWORD WINAPI
 
 	(void)PARAMETER;
 	EXE_PATH(EXE);
+	EVENT_SOURCE_SETUP(EXE);
 	SERVICE_LOAD_SECRET(CODE, sizeof(CODE), ALLOW, sizeof(ALLOW));
 	FIREWALL_SCOPE(ALLOW, SCOPE, sizeof(SCOPE));
 	FIREWALL_DELETE(FW_NAME_RULE);
@@ -2279,8 +2286,11 @@ static int
 int
 	SERVICE_UNINSTALL(void)
 {
-	int	RESULT;
+	WCHAR	DIR[MAX_PATH];
+	int		RESULT;
 
+	INSTALL_DIR(SVC_FOLDER, DIR);
+	EVENT_SOURCE_REMOVE(DIR); /* FIRST: THE FOLDER CAN THEN GO TOO */
 	RESULT = REMOVE_SERVICE(
 		SVC_NAME,
 		FW_RULE,

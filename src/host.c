@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/14 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -17,7 +17,8 @@
 # CHECKS THE CODE AND SENDS THE SCREEN, AND ONE MORE THREAD PLAYS BACK THE MOUSE
 # AND KEYBOARD. WITH -ALLOW, ONLY THOSE ADDRESSES GET AN ANSWER AT ALL. THE
 # BACKGROUND SERVICE AND THE NORMAL-RIGHTS SERVER WRITE WHO CAME AND WHAT
-# HAPPENED INTO INWAY.LOG NEXT TO THEIR EXE.
+# HAPPENED INTO INWAY.LOG NEXT TO THEIR EXE; EVERY SHARING INWAY ALSO WRITES IT
+# INTO WINDOWS' EVENT LOG (EVENTLOG.C), WHERE USRMNGR AND EVENT VIEWER SEE IT.
 */
 
 /* **************************** [v] INCLUDES [v] **************************** */
@@ -406,6 +407,18 @@
  * int	UPDATE_DUE(void);
  * void	UPDATE_LOG(const char *, ...);
  * void	UPDATE_NOW(void);
+ */
+#include "eventlog.h"
+/******* """"""""""""
+ * #define EV_BANNED
+ * #define EV_CONTROL_ACCEPT
+ * #define EV_CONTROL_CODE
+ * #define EV_DECLINED
+ * #define EV_NOT_ALLOWED
+ * #define EV_RELAYED
+ * #define EV_STOPPED
+ * #define EV_WRONG_CODE
+ * void	EVENT_LOG(int, uint32_t, const char *, const char *);
  */
 #include "cliphelp.h"
 /******* """"""""""""
@@ -1863,22 +1876,27 @@ int
 	return (1);
 }
 
-/* INTO INWAY.LOG, AT MOST ONE LINE A SECOND: A PORT SCAN DOES NOT FILL IT */
+/*
+# INTO INWAY.LOG AND THE EVENT LOG, AT MOST ONE A SECOND: A PORT SCAN DOES NOT
+# FILL THEM (OR PUSH THE OLDER EVENTS OUT OF WINDOWS' LOG).
+*/
 static void
-	REFUSED_LOG(const char *WHO)
+	REFUSED_LOG(uint32_t IP, const char *WHO)
 {
 	static volatile LONG	LAST = 0;
 	const LONG				NOW = (LONG)GetTickCount();
 	const LONG				BEFORE = LAST;
 
-	if (!G_WORKER && !G_BACKGROUND)
-		return ;
-
 	if ((DWORD)(NOW - BEFORE) < 1000)
 		return ;
 
-	if (InterlockedCompareExchange(&LAST, NOW, BEFORE) == BEFORE)
+	if (InterlockedCompareExchange(&LAST, NOW, BEFORE) != BEFORE)
+		return ;
+
+	if (G_WORKER || G_BACKGROUND)
 		UPDATE_LOG(LANG(STR_N_NOT_ALLOWED), WHO);
+
+	EVENT_LOG(EV_NOT_ALLOWED, IP, WHO, NULL);
 }
 
 static int
@@ -2093,8 +2111,10 @@ static void
 
 /* THE ANSWER TO A CODE THAT WAS NOT RIGHT (RESULT OF CHECK_CODE) */
 static void
-	ANSWER_CODE(SOCKET S, int RESULT, DWORD BAN, const char *WHO)
+	ANSWER_CODE(SOCKET S, int RESULT, DWORD BAN, uint32_t IP, const char *WHO)
 {
+	char	SECONDS[16];
+
 	if (RESULT == CODE_BUSY)
 	{
 		REPLY(S, REPLY_BUSY);
@@ -2108,6 +2128,7 @@ static void
 	}
 
 	TELL("{r}", STR_N_WRONG, WHO);
+	EVENT_LOG(EV_WRONG_CODE, IP, WHO, NULL);
 
 	if (!BAN)
 	{
@@ -2116,6 +2137,8 @@ static void
 	}
 
 	TELL("{r}", STR_N_BANNED, WHO);
+	snprintf(SECONDS, sizeof(SECONDS), "%lu", (unsigned long)BAN);
+	EVENT_LOG(EV_BANNED, IP, WHO, SECONDS);
 	REPLY_BAN(S, BAN);
 }
 
@@ -2282,7 +2305,10 @@ static void
 			ANSWER = HTMLUI_ASK(S, WHO, TARGET);
 
 		if (ANSWER == 0)
+		{
 			REPLY(S, REPLY_DECLINED);
+			EVENT_LOG(EV_DECLINED, FROM, WHO, NULL);
+		}
 		else if (ANSWER == ASK_NOBODY)
 			REPLY(S, REPLY_NEED_CODE);
 
@@ -2295,7 +2321,7 @@ static void
 
 		if (CHECK != CODE_OK)
 		{
-			ANSWER_CODE(S, CHECK, BAN, WHO);
+			ANSWER_CODE(S, CHECK, BAN, FROM, WHO);
 			return ;
 		}
 	}
@@ -2329,6 +2355,16 @@ static void
 	IP_SHORT(IP, TO, sizeof(TO));
 	snprintf(ROUTE, sizeof(ROUTE), "%s %s %s", WHO, SYM("→", "->"), TO);
 	TELL("{y}", STR_N_RELAYING, ROUTE);
+	snprintf(
+		TO,
+		sizeof(TO),
+		"%u.%u.%u.%u",
+		(unsigned)(IP >> 24),
+		(unsigned)((IP >> 16) & 0XFF),
+		(unsigned)((IP >> 8) & 0XFF),
+		(unsigned)(IP & 0XFF)
+	);
+	EVENT_LOG(EV_RELAYED, FROM, WHO, TO);
 	RELAY(S, NEXT); /* THE SAME PUMP AS FOR THE ADMIN COPY */
 	closesocket(NEXT);
 }
@@ -2352,6 +2388,8 @@ static void
 	SOCKET				LOCAL;
 	struct S_NOTICE		NOTICE;
 	HANDLE				NOTICE_WATCH;
+	ULONGLONG			STARTED;
+	char				SECONDS[16];
 
 	memset(&PEER, 0, sizeof(PEER));
 	SIZE = sizeof(PEER);
@@ -2362,7 +2400,7 @@ static void
 	/* NOT ON THE -ALLOW LIST: NOT ONE BYTE IS READ OR ANSWERED */
 	if (!ALLOWED(IP))
 	{
-		REFUSED_LOG(WHO);
+		REFUSED_LOG(IP, WHO);
 		closesocket(S);
 		return ;
 	}
@@ -2405,7 +2443,7 @@ static void
 
 		if (CHECK != CODE_OK)
 		{
-			ANSWER_CODE(S, CHECK, BAN, WHO);
+			ANSWER_CODE(S, CHECK, BAN, IP, WHO);
 			closesocket(S);
 			return ;
 		}
@@ -2456,6 +2494,7 @@ static void
 			{
 				REPLY(S, REPLY_DECLINED);
 				TELL("{r}", STR_N_REFUSED, WHO);
+				EVENT_LOG(EV_DECLINED, IP, WHO, NULL);
 			}
 			else
 				TELL("{d}", STR_N_GAVE_UP, WHO);
@@ -2489,6 +2528,13 @@ static void
 	snprintf(G_HOST_STATUS, sizeof(G_HOST_STATUS), "%s", WHO);
 	LeaveCriticalSection(&G_CONSOLE_LOCK);
 	TELL("{y}", STR_N_CONTROLLING, WHO);
+
+	if (GOT != 0)
+		EVENT_LOG(EV_CONTROL_CODE, IP, WHO, NULL);
+	else
+		EVENT_LOG(EV_CONTROL_ACCEPT, IP, WHO, NULL);
+
+	STARTED = GetTickCount64();
 	/*
 	# "2.253 IS CONTROLLING THIS PC" COMES FROM ITS OWN SMALL PROCESS: WHEN
 	# THE WINDOW EVER HANGS, IT CAN STILL BE ENDED WITH THE SESSION.
@@ -2538,6 +2584,13 @@ static void
 	G_HOST_STATUS[0] = '\0';
 	LeaveCriticalSection(&G_CONSOLE_LOCK);
 	TELL("{g}", STR_N_STOPPED, WHO);
+	snprintf(
+		SECONDS,
+		sizeof(SECONDS),
+		"%lu",
+		(unsigned long)((GetTickCount64() - STARTED) / 1000)
+	);
+	EVENT_LOG(EV_STOPPED, IP, WHO, SECONDS);
 	InterlockedExchange(&G__BUSY__, 0);
 }
 

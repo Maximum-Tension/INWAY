@@ -42,6 +42,7 @@ I made INWAY for the people around me who never used a PC in their lives. When t
 - [Languages](#languages)
 - [How it works](#how-it-works)
 - [Security](#security)
+  - [Event log](#event-log)
 - [Legal](#legal)
 - [Extras](#extras)
 
@@ -331,6 +332,7 @@ MAKE32.bat
 | [`src/codec.c`](src/codec.c)         | Lossless tile packer and JPEG through Windows Imaging Component          |
 | [`src/clipboard.c`](src/clipboard.c) | Copy and paste of text, files and folders                                |
 | [`src/cliphelp.c`](src/cliphelp.c)   | The service's copy and paste helper, runs as the person signed in        |
+| [`src/eventlog.c`](src/eventlog.c)   | Who came and what happened, into Windows' Event log                      |
 | [`src/vfiles.c`](src/vfiles.c)       | Files that only download when they are pasted (virtual files)            |
 | [`src/cursor.c`](src/cursor.c)       | The yellow arrow with the other PC's name                                |
 | [`src/htmlui.c`](src/htmlui.c)       | The styled popups (MSHTML, like HTA files)                               |
@@ -382,9 +384,27 @@ Every sentence is in [`src/lang.c`](src/lang.c), one table per language. To add 
 * **A server's code** is kept in `HKLM\SOFTWARE\INWAY`, which **only SYSTEM and admins can read**, not on the service's command line: other programs and accounts on that PC (a web server's or a database's account, for example) can't read it. A server installed by an older INWAY moves its code there the first time it starts with this version. The normal-rights server keeps it in the sign-in list of that account.
 * **Copy and paste never run with system rights.** The service passes them to a helper that runs as the person signed in, with a one-time secret over `127.0.0.1`. Files, folders and the clipboard are only touched with that person's rights, in that person's own temp folder, and links (junctions) in there are removed, never followed.
 * **What a server does is written down.** Who connected, wrong codes, bans, refused addresses and updates go into `INWAY.log` next to its EXE (`C:\Program Files\INWAY` for the service). Past 1 MB it becomes `INWAY.old.log` and a new one starts.
+* **And into Windows' Event log**, the Application log, source **INWAY** (see [Event log](#event-log) below).
 * **At most 64 connections are answered at once.** More are closed right away, so a flood of connections can't take the PC down.
 * **The remote window only unpacks JPEG** from the other PC, through Windows' own JPEG decoder, never another picture format.
 * **Admin rights stay inside the controlled PC.** The hidden admin copy only talks to INWAY on the same PC (`127.0.0.1`), and only after it sends a one-time secret.
+
+## Event log
+
+Every INWAY that shares its screen also writes who controlled the PC, **from which computer and for how long**, wrong codes, bans, "not let in" and refused addresses into Windows' **Application** log, source **INWAY**. Event Viewer shows them in English or Turkish, and **[USRMNGR](https://github.com/Maximum-Tension/USRMNGR)** shows them on its Logs page. Refused addresses are written at most once a second, so a port scan can't push older events out of the log.
+
+| Event ID | What happened                                     | Level       |
+| -------- | ------------------------------------------------- | ----------- |
+| 1000     | Connected with the code, controlling the PC       | Information |
+| 1001     | Let in with **Accept**, controlling the PC        | Information |
+| 1002     | Stopped controlling (how many seconds)            | Information |
+| 1003     | Wrong code                                        | Warning     |
+| 1004     | Banned after wrong codes (for how many seconds)   | Warning     |
+| 1005     | Not let in (someone at the PC said no)            | Warning     |
+| 1006     | Not on the `-allow` list, not answered            | Warning     |
+| 1007     | Went through this PC to another one (its address) | Information |
+
+Each event has three texts, in this order: the other PC's address, its name (`-` when it didn't send one) and the detail in brackets above (`-` when there is none). The words Event Viewer shows come from `INWAY-events.dll` next to the service's EXE: a copy of `INWAY.exe`, so Windows keeping it open never stops an update.
 
 ---
 
