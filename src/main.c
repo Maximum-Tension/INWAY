@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/09 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -161,6 +161,7 @@
 /******* """""""
  * uint32_t	G_MY_IP;
  * int		ADDRESS_NAME(const char *, char *, size_t);
+ * int		ALLOW_PARSE(const char *, uint32_t *, uint32_t *, int);
  * void		CODE_TEXT(int, char *, size_t);
  * void		IP_SHORT(uint32_t, char *, size_t);
  * int		PARSE_ADDRESS(const char *, uint32_t *);
@@ -175,6 +176,7 @@
 /******* """"""""
  * int		G_CODE;
  * SOCKET	G_LISTEN;
+ * int		HOST_SET_ALLOW(const char *);
  * void		HOST_START(void);
  * int		HOST_TAKE_OVER(const char *);
  */
@@ -206,9 +208,10 @@
  * char	G_SVC_CODE[8];
  * int	G_SVC_RUNNING;
  * int	SERVICE_EXISTS(void);
- * int	SERVICE_INSTALL(const char *, int);
- * int	SERVICE_INSTALL_USER(const char *, int);
+ * int	SERVICE_INSTALL(const char *, int, const char *);
+ * int	SERVICE_INSTALL_USER(const char *, int, const char *);
  * int	SERVICE_IS_ADMIN(void);
+ * int	SERVICE_LOAD_SECRET(char *, size_t, char *, size_t);
  * void	SERVICE_READ_INFO(void);
  * int	SERVICE_RELAUNCH_AS_ADMIN(const char *);
  * int	SERVICE_REMOVE_OLD(void);
@@ -228,6 +231,10 @@
  * void	UPDATE_CHECK(void);
  * void	UPDATE_FINISH(void);
  */
+#include "cliphelp.h"
+/******* """"""""""""
+ * int	HELPER_MAIN(const char *, const char *, const char *);
+ */
 /* **************************** [^] INCLUDES [^] **************************** */
 
 struct	S_OPTIONS
@@ -242,6 +249,8 @@ struct	S_OPTIONS
 	char	TO[64]; /* -ASK 2.253 -TO 2.98: TO GO THROUGH THIS PC */
 	char	NEXT[INWAY_MAX_HOPS][64]; /* -C A B C: THE PCS AFTER A */
 	char	NEXT_CODE[INWAY_MAX_HOPS][8];
+	char	ALLOW[256]; /* -ALLOW 192.168.1.10,192.168.2.0/24 */
+	char	CLIP[3][INWAY_WHO]; /* -CLIP PORT SECRET WHO: SERVICE'S HELPER */
 	int		NEXT_COUNT;
 	int		CONNECT;
 	int		INSTALL;
@@ -255,6 +264,8 @@ struct	S_OPTIONS
 	int		SERVICE_SWAP; /* A SERVER UPDATING ITSELF */
 	int		BACKGROUND; /* THE NORMAL-RIGHTS SERVER */
 	int		HIDDEN; /* ALREADY STARTED AGAIN WITHOUT A WINDOW */
+	int		HELPER; /* -CLIP */
+	int		KEEP_CODE; /* -INSTALL: ONLY THE ADMIN COPY CAN READ THE CODE */
 	int		HELP;
 };
 
@@ -474,6 +485,30 @@ static void
 			O->HIDDEN = 1;
 		else if (IS_OPTION(ARGV[I], "update-finish"))
 			O->UPDATE_FINISH = 1;
+		else if (IS_OPTION(ARGV[I], "allow"))
+		{
+			uint32_t	NETS[32];
+			uint32_t	MASKS[32];
+
+			if (
+				I + 1 >= ARGC ||
+				strlen(ARGV[I + 1]) >= sizeof(O->ALLOW) ||
+				ALLOW_PARSE(ARGV[I + 1], NETS, MASKS, 32) <= 0
+			)
+				TEXT_ADDF(ERRORS, "  {r}%s{0}\n", LANG(STR_E_ALLOW));
+			else
+				snprintf(O->ALLOW, sizeof(O->ALLOW), "%s", ARGV[I + 1]);
+
+			if (I + 1 < ARGC)
+				++I;
+		}
+		else if (IS_OPTION(ARGV[I], "clip") && I + 3 < ARGC)
+		{
+			O->HELPER = 1;
+			snprintf(O->CLIP[0], sizeof(O->CLIP[0]), "%s", ARGV[++I]);
+			snprintf(O->CLIP[1], sizeof(O->CLIP[1]), "%s", ARGV[++I]);
+			snprintf(O->CLIP[2], sizeof(O->CLIP[2]), "%s", ARGV[++I]);
+		}
 		else if (
 			IS_OPTION(ARGV[I], "h") ||
 			IS_OPTION(ARGV[I], "?") ||
@@ -944,7 +979,7 @@ static int
 	RUN_ADMIN_JOB(const struct S_OPTIONS *O)
 {
 	if (O->INSTALL)
-		return (SERVICE_INSTALL(O->CODE, O->NO_UPDATE));
+		return (SERVICE_INSTALL(O->CODE, O->NO_UPDATE, O->ALLOW));
 
 	if (O->UNINSTALL)
 		return (SERVICE_UNINSTALL());
@@ -960,25 +995,33 @@ static int
 # - -INSTALL AND "NO" ON THE ADMIN QUESTION: THE NORMAL-RIGHTS SERVER.
 # - -UNINSTALL REMOVES THE NORMAL-RIGHTS SERVER WITHOUT ASKING, AND ONLY ASKS
 #   FOR ADMIN RIGHTS WHEN THE FULL SERVER IS THERE TOO.
+# - ONLY ADMINS CAN READ A SERVER'S CODE. -INSTALL WITHOUT -P ON A SERVER THAT
+#   IS THERE: THE ADMIN COPY KEEPS ITS CODE AND SENDS IT BACK IN ITS EXIT CODE
+#   (SVC_DONE | CODE << 8), SO THIS WINDOW CAN SHOW IT.
 */
 static int
-	ADMIN_JOB(const struct S_OPTIONS *O, const char *ERRORS)
+	ADMIN_JOB(struct S_OPTIONS *O, const char *ERRORS)
 {
 	struct S_TEXT	OUTPUT = {0};
-	char			PARAMETERS[64];
+	char			PARAMETERS[512];
 	char			EXTRA[16];
 	int				RESULT;
 	int				REMOVED_USER;
 
 	if (O->QUIET)
 	{
-		if (SERVICE_IS_ADMIN())
-			return (RUN_ADMIN_JOB(O));
-		else
+		if (!SERVICE_IS_ADMIN())
 			return (SVC_NO_PERMISSION);
+
+		RESULT = RUN_ADMIN_JOB(O);
+
+		if (RESULT == SVC_DONE && O->INSTALL)
+			RESULT = SVC_DONE | (atoi(O->CODE) << 8);
+
+		return (RESULT);
 	}
 
-	if (O->INSTALL && !O->CODE[0])
+	if (O->INSTALL && !O->CODE[0] && !O->KEEP_CODE)
 	{
 		SAYF("\n%s  {r}%s{0}\n", ERRORS, LANG(STR_I_NEEDS_CODE));
 		PRESS_ENTER(STR_PRESS_ENTER_CLOSE);
@@ -1019,9 +1062,12 @@ static int
 			snprintf(
 				PARAMETERS,
 				sizeof(PARAMETERS),
-				"-quiet -install -p %s%s",
+				"-quiet -install%s%s%s%s%s",
+				O->CODE[0] ? " -p " : "",
 				O->CODE,
-				O->NO_UPDATE ? " -noupdate" : ""
+				O->NO_UPDATE ? " -noupdate" : "",
+				O->ALLOW[0] ? " -allow " : "",
+				O->ALLOW
 			);
 		else
 			snprintf(PARAMETERS, sizeof(PARAMETERS), "-quiet %s",
@@ -1035,9 +1081,22 @@ static int
 
 		RESULT = SERVICE_RELAUNCH_AS_ADMIN(PARAMETERS);
 
+		/* THE CODE THE ADMIN COPY USED, IN THE BITS ABOVE 8 */
+		if (
+			O->INSTALL &&
+			RESULT > 0 &&
+			(RESULT & 0XFF) == SVC_DONE &&
+			(RESULT >> 8) >= 100000 &&
+			(RESULT >> 8) <= 999999
+		)
+		{
+			snprintf(O->CODE, sizeof(O->CODE), "%d", RESULT >> 8);
+			RESULT = SVC_DONE;
+		}
+
 		if (O->INSTALL && RESULT == SVC_DECLINED && !SERVICE_EXISTS())
 		{
-			RESULT = SERVICE_INSTALL_USER(O->CODE, O->NO_UPDATE);
+			RESULT = SERVICE_INSTALL_USER(O->CODE, O->NO_UPDATE, O->ALLOW);
 			SHOW_ADMIN_RESULT(O, RESULT, 0);
 		}
 		else
@@ -1327,6 +1386,7 @@ int
 	struct S_OPTIONS	O;
 	struct S_TEXT		ERRORS = {0};
 	WSADATA				WD;
+	char				KEPT[8];
 	int					RESULT;
 
 	DPI_AWARE();
@@ -1351,13 +1411,26 @@ int
 	if (WSAStartup(MAKEWORD(2, 2), &WD) != 0)
 		return (1);
 
-	/* BEFORE ANYTHING USES COM: EXPLORER MAY PASTE FROM US (VFILES.C) */
-	if (!O.NOTICE[0] && !O.ASK[0])
+	/*
+	# BEFORE ANYTHING USES COM: EXPLORER MAY PASTE FROM US (VFILES.C). NOT IN
+	# THE SERVICE'S WORKER: IT RUNS AS SYSTEM AND LEAVES COPY AND PASTE TO ITS
+	# HELPER, WHICH RUNS AS THE PERSON SIGNED IN.
+	*/
+	if (!O.NOTICE[0] && !O.ASK[0] && !O.WORKER)
 		VF_INIT();
+
+	if (O.HELPER)
+		return (HELPER_MAIN(O.CLIP[0], O.CLIP[1], O.CLIP[2]));
 
 	if (O.WORKER)
 	{
+		/* THE CODE AND THE -ALLOW LIST ARE IN THE PROTECTED KEY (SERVICE.C) */
+		SERVICE_LOAD_SECRET(KEPT, sizeof(KEPT), O.ALLOW, sizeof(O.ALLOW));
+
 		if (!O.CODE[0])
+			snprintf(O.CODE, sizeof(O.CODE), "%s", KEPT);
+
+		if (strlen(O.CODE) != 6 || !HOST_SET_ALLOW(O.ALLOW))
 			return (1);
 
 		G_CODE = atoi(O.CODE);
@@ -1388,6 +1461,7 @@ int
 		if (O.UPDATE_FINISH)
 			UPDATE_FINISH();
 
+		HOST_SET_ALLOW(O.ALLOW);
 		return (SERVICE_RUN_USER(O.CODE, O.NO_UPDATE));
 	}
 
@@ -1400,6 +1474,8 @@ int
 
 		if (strlen(G_SVC_CODE) == 6)
 			snprintf(O.CODE, sizeof(O.CODE), "%s", G_SVC_CODE);
+		else if (SERVICE_EXISTS() && !SERVICE_IS_ADMIN())
+			O.KEEP_CODE = 1; /* ITS CODE IS THERE, BUT ONLY FOR ADMINS */
 		else
 			snprintf(O.CODE, sizeof(O.CODE), "%d", RANDOM_CODE());
 	}
@@ -1424,6 +1500,8 @@ int
 		G_CODE = atoi(O.CODE);
 	else
 		G_CODE = RANDOM_CODE();
+
+	HOST_SET_ALLOW(O.ALLOW);
 
 	if (O.CONNECT)
 	{

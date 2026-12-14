@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/09 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -1077,3 +1077,105 @@ int
 	FreeLibrary(IPHLP);
 	return (ACTIVE);
 }
+
+/* .,,,,. #==========================================================# .,,,,. */
+/*  \\//  |                     THE -ALLOW LIST                      |  \\//  */
+/*   \/   #==========================================================#   \/   */
+/*
+# "192.168.1.10,192.168.1.0/24": FULL ADDRESSES, EACH WITH AN OPTIONAL "/BITS",
+# SEPARATED BY COMMAS. NOTHING ELSE IS TAKEN: THE SAME TEXT ALSO GOES INTO THE
+# FIREWALL RULE (NETSH ... REMOTEIP=). RETURNS HOW MANY, OR -1 WHEN THE TEXT IS
+# WRONG OR HAS MORE THAN CAP ENTRIES. NETS AND MASKS ARE IN HOST ORDER.
+*/
+int
+	ALLOW_PARSE(const char *TEXT, uint32_t *NETS, uint32_t *MASKS, int CAP)
+{
+	const char	*P;
+	uint32_t	PART;
+	uint32_t	IP;
+	int			COUNT;
+	int			DOTS;
+	int			DIGITS;
+	int			BITS;
+
+	P = TEXT;
+	COUNT = 0;
+
+	if (!*P || strlen(TEXT) > 240)
+		return (-1);
+
+	while (*P)
+	{
+		IP = 0;
+		DOTS = 0;
+
+		for (;;)
+		{
+			PART = 0;
+			DIGITS = 0;
+
+			while (*P >= '0' && *P <= '9' && DIGITS < 3)
+			{
+				PART = PART * 10 + (uint32_t)(*P++ - '0');
+				++DIGITS;
+			}
+
+			/* "010" IS 8 (OCTAL) FOR SOME WINDOWS TOOLS: NOT TAKEN */
+			if (!DIGITS || PART > 255 || (DIGITS > 1 && P[-DIGITS] == '0'))
+				return (-1);
+
+			IP = (IP << 8) | PART;
+
+			if (*P != '.' || DOTS == 3)
+				break ;
+
+			++P;
+			++DOTS;
+		}
+
+		if (DOTS != 3)
+			return (-1);
+
+		BITS = 32;
+
+		if (*P == '/')
+		{
+			++P;
+			BITS = 0;
+			DIGITS = 0;
+
+			while (*P >= '0' && *P <= '9' && DIGITS < 2)
+			{
+				BITS = BITS * 10 + (*P++ - '0');
+				++DIGITS;
+			}
+
+			if (!DIGITS || BITS > 32)
+				return (-1);
+		}
+
+		if (COUNT >= CAP || (*P && *P != ','))
+			return (-1);
+
+		MASKS[COUNT] = 0;
+
+		if (BITS)
+			MASKS[COUNT] = 0XFFFFFFFFU << (32 - BITS);
+
+		NETS[COUNT] = IP & MASKS[COUNT];
+		++COUNT;
+
+		if (*P == ',')
+		{
+			++P;
+
+			if (!*P)
+				return (-1);
+		}
+	}
+
+	return (COUNT);
+}
+/*   /\   #==========================================================#   /\   */
+/*  //\\  |                     THE -ALLOW LIST                      |  //\\  */
+/* '""""' #==========================================================# '""""' */

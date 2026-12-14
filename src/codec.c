@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/11/17 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -70,6 +70,7 @@
 #include <wincodec.h>
 /******* """"""""""""
  * #define IWICBitmapDecoder_GetFrame(This, index, ppIBitmapFrame)
+ * #define IWICBitmapDecoder_Initialize(This, pIStream, cacheOptions)
  * #define IWICBitmapDecoder_Release(This)
  * #define IWICBitmapEncoder_Commit(This)
  * #define IWICBitmapEncoder_CreateNewFrame(
@@ -101,11 +102,10 @@
  * 	pbBuffer
  * )
  * #define IWICBitmapSource_Release(This)
- * #define IWICImagingFactory_CreateDecoderFromStream(
+ * #define IWICImagingFactory_CreateDecoder(
  * 	This,
- * 	pIStream,
+ * 	guidContainerFormat,
  * 	pguidVendor,
- * 	metadataOptions,
  * 	ppIDecoder
  * )
  * #define IWICImagingFactory_CreateEncoder(
@@ -596,7 +596,11 @@ int
 	return (OK);
 }
 
-/* UNPACKS A JPEG STRAIGHT INTO THE SCREEN PICTURE */
+/*
+# UNPACKS A JPEG STRAIGHT INTO THE SCREEN PICTURE. ONLY THE JPEG DECODER IS
+# USED: WHATEVER ELSE THE OTHER PC SENDS (ANOTHER PICTURE FORMAT) IS REFUSED,
+# SO NO OTHER DECODER ON THIS PC EVER SEES BYTES FROM THE NETWORK.
+*/
 int
 	JPEG_DECODE(
 		struct S_JPEG *J,
@@ -634,12 +638,18 @@ int
 			IWICStream_InitializeFromMemory(STREAM, (BYTE *)BYTES, (DWORD)SIZE)
 		) &&
 		SUCCEEDED(
-			IWICImagingFactory_CreateDecoderFromStream(
+			IWICImagingFactory_CreateDecoder(
 				F,
-				(IStream *)STREAM,
+				&GUID_ContainerFormatJpeg,
 				NULL,
-				WICDecodeMetadataCacheOnDemand,
 				&DECODER
+			)
+		) &&
+		SUCCEEDED(
+			IWICBitmapDecoder_Initialize(
+				DECODER,
+				(IStream *)STREAM,
+				WICDecodeMetadataCacheOnDemand
 			)
 		) &&
 		SUCCEEDED(IWICBitmapDecoder_GetFrame(DECODER, 0, &FRAME)) &&

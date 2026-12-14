@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/09 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -33,6 +33,7 @@
 /******* """""""""""
  * #define CALLBACK
  * #define CP_UTF8
+ * #define DACL_SECURITY_INFORMATION
  * #define CREATE_NO_WINDOW
  * #define CREATE_UNICODE_ENVIRONMENT
  * #define ERROR_ALREADY_EXISTS
@@ -273,6 +274,7 @@
  * 	PHKEY,
  * 	LPDWORD
  * );
+ * LONG						RegDeleteKeyExW(HKEY, LPCWSTR, REGSAM, DWORD);
  * LONG						RegDeleteValueW(HKEY, LPCWSTR);
  * SERVICE_STATUS_HANDLE	RegisterServiceCtrlHandlerW(
  * 	LPCWSTR,
@@ -294,6 +296,11 @@
  * 	DWORD,
  * 	const BYTE *,
  * 	DWORD
+ * );
+ * LONG						RegSetKeySecurity(
+ * 	HKEY,
+ * 	SECURITY_INFORMATION,
+ * 	PSECURITY_DESCRIPTOR
  * );
  * BOOL						RemoveDirectoryW(LPCWSTR);
  * BOOL						SetEvent(HANDLE);
@@ -331,6 +338,16 @@
  * 	LPBOOL
  * );
  * DWORD					WTSGetActiveConsoleSessionId(void);
+ */
+#include <sddl.h>
+/******* """"""""
+ * #define SDDL_REVISION_1
+ * BOOL	ConvertStringSecurityDescriptorToSecurityDescriptorW(
+ * 	LPCWSTR,
+ * 	DWORD,
+ * 	PSECURITY_DESCRIPTOR *,
+ * 	PULONG
+ * );
  */
 #include <shellapi.h>
 /******* """"""""""""
@@ -383,6 +400,7 @@
 #include "net.h"
 /******* """""""
  * uint32_t	G_MY_IP;
+ * int			ALLOW_PARSE(const char *, uint32_t *, uint32_t *, int);
  * uint32_t	PICK_LOCAL_IP(void);
  */
 #include "host.h"
@@ -444,6 +462,256 @@ static HANDLE					G__SVC_STOP__ = NULL;
 static char						G__SVC_CODE_ARG__[8]; /* CODE GIVEN WITH -P */
 static int						G__SVC_NO_UPDATE__ = 0; /* -NOUPDATE */
 /* **************************** [^] GLOBALS [^] ***************************** */
+
+/* .,,,,. #==========================================================# .,,,,. */
+/*  \\//  |                     THE STORED CODE                      |  \\//  */
+/*   \/   #==========================================================#   \/   */
+/*
+# A SERVER'S CODE (AND ITS -ALLOW LIST) IS KEPT IN HKLM\SOFTWARE\INWAY, WHICH
+# ONLY SYSTEM AND ADMINS CAN READ. IT USED TO BE ON THE COMMAND LINE OF THE
+# SERVICE, AND EVERY ACCOUNT OF THE PC CAN READ THAT ("SC QC INWAY"), ALSO
+# THE ACCOUNTS OF OTHER SERVICES (A WEB SERVER, A DATABASE ...). A SERVICE
+# INSTALLED BY AN OLDER INWAY STILL STARTS WITH -P: SERVICE_RUN() MOVES ITS
+# CODE INTO THE KEY AND TAKES IT OFF THE COMMAND LINE.
+*/
+#define SECRET_KEY L"SOFTWARE\\INWAY"
+#define SECRET_SDDL L"D:P(A;CI;KA;;;SY)(A;CI;KA;;;BA)"
+
+/* THE KEY FOR WRITING, CREATED IF NEEDED, ALWAYS ONLY FOR SYSTEM AND ADMINS */
+static HKEY
+	SECRET_OPEN_WRITE(void)
+{
+	SECURITY_ATTRIBUTES		SA;
+	PSECURITY_DESCRIPTOR	SD;
+	HKEY					KEY;
+
+	SD = NULL;
+
+	if (
+		!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+			SECRET_SDDL,
+			SDDL_REVISION_1,
+			&SD,
+			NULL
+		)
+	)
+		return (NULL);
+
+	SA.nLength = sizeof(SA);
+	SA.lpSecurityDescriptor = SD;
+	SA.bInheritHandle = FALSE;
+
+	if (
+		RegCreateKeyExW(
+			HKEY_LOCAL_MACHINE,
+			SECRET_KEY,
+			0,
+			NULL,
+			0,
+			KEY_SET_VALUE | WRITE_DAC | KEY_WOW64_64KEY,
+			&SA,
+			&KEY,
+			NULL
+		) != ERROR_SUCCESS
+	)
+		KEY = NULL;
+
+	/* A KEY THAT WAS ALREADY THERE GETS THE SAME PERMISSIONS */
+	if (
+		KEY &&
+		RegSetKeySecurity(
+			KEY,
+			DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+			SD
+		) != ERROR_SUCCESS
+	)
+	{
+		RegCloseKey(KEY);
+		KEY = NULL;
+	}
+
+	LocalFree(SD);
+	return (KEY);
+}
+
+/* ALLOW: NULL KEEPS THE LIST THAT IS THERE, "" REMOVES IT. 1 = SAVED */
+static int
+	SECRET_SAVE(const char *CODE, const char *ALLOW)
+{
+	HKEY	KEY;
+	WCHAR	WIDE[256];
+	LONG	RESULT;
+
+	KEY = SECRET_OPEN_WRITE();
+
+	if (!KEY)
+		return (0);
+
+	swprintf(WIDE, 256, L"%hs", CODE);
+	RESULT = RegSetValueExW(
+		KEY,
+		L"Code",
+		0,
+		REG_SZ,
+		(const BYTE *)WIDE,
+		(DWORD)(((size_t)lstrlenW(WIDE) + 1) * sizeof(WCHAR))
+	);
+
+	if (RESULT == ERROR_SUCCESS && ALLOW && ALLOW[0])
+	{
+		swprintf(WIDE, 256, L"%hs", ALLOW);
+		RESULT = RegSetValueExW(
+			KEY,
+			L"Allow",
+			0,
+			REG_SZ,
+			(const BYTE *)WIDE,
+			(DWORD)(((size_t)lstrlenW(WIDE) + 1) * sizeof(WCHAR))
+		);
+	}
+	else if (RESULT == ERROR_SUCCESS && ALLOW)
+		RegDeleteValueW(KEY, L"Allow");
+
+	RegCloseKey(KEY);
+	return (RESULT == ERROR_SUCCESS);
+}
+
+/* ONE TEXT VALUE OF THE KEY, AS UTF-8. 1 = FOUND */
+static int
+	SECRET_VALUE(HKEY KEY, const WCHAR *NAME, char *OUTPUT, size_t CAP)
+{
+	WCHAR	WIDE[256];
+	DWORD	TYPE;
+	DWORD	BYTES;
+
+	OUTPUT[0] = '\0';
+	BYTES = sizeof(WIDE) - sizeof(WCHAR);
+
+	if (
+		RegQueryValueExW(KEY, NAME, NULL, &TYPE, (BYTE *)WIDE, &BYTES) !=
+		ERROR_SUCCESS ||
+		TYPE != REG_SZ
+	)
+		return (0);
+
+	WIDE[BYTES / sizeof(WCHAR)] = L'\0';
+
+	if (
+		!WideCharToMultiByte(
+			CP_UTF8,
+			0,
+			WIDE,
+			-1,
+			OUTPUT,
+			(int)CAP,
+			NULL,
+			NULL
+		)
+	)
+		OUTPUT[0] = '\0';
+
+	return (OUTPUT[0] != '\0');
+}
+
+/*
+# THE STORED CODE AND -ALLOW LIST ("" WHEN NONE). ONLY SYSTEM AND ADMINS GET
+# THEM; FOR EVERYONE ELSE THIS RETURNS 0. ALLOW MAY BE NULL.
+*/
+int
+	SERVICE_LOAD_SECRET(char *CODE, size_t CODE_CAP, char *ALLOW, size_t CAP)
+{
+	HKEY	KEY;
+
+	CODE[0] = '\0';
+
+	if (ALLOW)
+		ALLOW[0] = '\0';
+
+	if (
+		RegOpenKeyExW(
+			HKEY_LOCAL_MACHINE,
+			SECRET_KEY,
+			0,
+			KEY_QUERY_VALUE | KEY_WOW64_64KEY,
+			&KEY
+		) != ERROR_SUCCESS
+	)
+		return (0);
+
+	SECRET_VALUE(KEY, L"Code", CODE, CODE_CAP);
+
+	if (ALLOW)
+		SECRET_VALUE(KEY, L"Allow", ALLOW, CAP);
+
+	RegCloseKey(KEY);
+	return (CODE[0] != '\0');
+}
+
+/* "\"...\INWAY.EXE\" -SERVICE", WITHOUT THE CODE */
+static void
+	SERVICE_COMMAND(const WCHAR *EXE, int NO_UPDATE, WCHAR *OUTPUT, size_t CAP)
+{
+	if (NO_UPDATE)
+		swprintf(OUTPUT, CAP, L"\"%ls\" -service -noupdate", EXE);
+	else
+		swprintf(OUTPUT, CAP, L"\"%ls\" -service", EXE);
+}
+
+/* THE RUNNING SERVICE TAKES -P OFF ITS OWN COMMAND LINE */
+static void
+	FORGET_CODE_ARG(int NO_UPDATE)
+{
+	SC_HANDLE	M;
+	SC_HANDLE	S;
+	WCHAR		EXE[MAX_PATH];
+	WCHAR		BIN[MAX_PATH + 64];
+
+	M = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+
+	if (!M)
+		return ;
+
+	S = OpenServiceW(M, SVC_NAME, SERVICE_CHANGE_CONFIG);
+
+	if (S)
+	{
+		EXE[0] = L'\0';
+		GetModuleFileNameW(NULL, EXE, MAX_PATH);
+		SERVICE_COMMAND(EXE, NO_UPDATE, BIN, MAX_PATH + 64);
+		ChangeServiceConfigW(
+			S,
+			SERVICE_NO_CHANGE,
+			SERVICE_NO_CHANGE,
+			SERVICE_NO_CHANGE,
+			BIN,
+			NULL,
+			NULL,
+			NULL,
+			NULL,
+			NULL,
+			NULL
+		);
+		CloseServiceHandle(S);
+	}
+
+	CloseServiceHandle(M);
+}
+
+/* FOR "NETSH ... REMOTEIP=": THE -ALLOW LIST WHEN THERE IS A GOOD ONE */
+static void
+	FIREWALL_SCOPE(const char *ALLOW, char *OUTPUT, size_t CAP)
+{
+	uint32_t	NETS[32];
+	uint32_t	MASKS[32];
+
+	if (ALLOW && ALLOW[0] && ALLOW_PARSE(ALLOW, NETS, MASKS, 32) > 0)
+		snprintf(OUTPUT, CAP, "%s", ALLOW);
+	else
+		snprintf(OUTPUT, CAP, "localsubnet");
+}
+/*   /\   #==========================================================#   /\   */
+/*  //\\  |                     THE STORED CODE                      |  //\\  */
+/* '""""' #==========================================================# '""""' */
 
 /* .,,,,. #==========================================================# .,,,,. */
 /*  \\//  |                      SMALL HELPERS                       |  \\//  */
@@ -538,19 +806,25 @@ static DWORD WINAPI
 	ALLOW_NAME_LOOKUP(LPVOID PARAMETER)
 {
 	WCHAR	EXE[MAX_PATH];
-	WCHAR	COMMAND[MAX_PATH + 256];
+	WCHAR	COMMAND[MAX_PATH + 512];
+	char	CODE[16];
+	char	ALLOW[256];
+	char	SCOPE[256];
 
 	(void)PARAMETER;
 	EXE_PATH(EXE);
+	SERVICE_LOAD_SECRET(CODE, sizeof(CODE), ALLOW, sizeof(ALLOW));
+	FIREWALL_SCOPE(ALLOW, SCOPE, sizeof(SCOPE));
 	FIREWALL_DELETE(FW_NAME_RULE);
 	swprintf(
 		COMMAND,
-		MAX_PATH + 256,
+		MAX_PATH + 512,
 		L"netsh advfirewall firewall add rule name=\"%ls\" dir=in "
-		L"action=allow protocol=UDP localport=%d remoteip=localsubnet "
+		L"action=allow protocol=UDP localport=%d remoteip=%hs "
 		L"profile=any program=\"%ls\"",
 		FW_NAME_RULE,
 		INWAY_PORT,
+		SCOPE,
 		EXE
 	);
 	RUN_QUIET(COMMAND);
@@ -706,7 +980,11 @@ static void
 	FreeLibrary(SAS);
 }
 
-/* STARTS "INWAY.EXE -WORKER -P CODE" WITH SYSTEM RIGHTS IN THAT SESSION */
+/*
+# STARTS "INWAY.EXE -WORKER" WITH SYSTEM RIGHTS IN THAT SESSION. IT READS THE
+# CODE ITSELF (SERVICE_LOAD_SECRET); ONLY WHEN THE KEY COULD NOT BE WRITTEN IT
+# STILL GETS "-P CODE".
+*/
 static HANDLE
 	LAUNCH_WORKER(DWORD SESSION)
 {
@@ -738,13 +1016,18 @@ static HANDLE
 	)
 	{
 		EXE_PATH(EXE);
-		swprintf(
-			COMMAND,
-			MAX_PATH + 64,
-			L"\"%ls\" -worker -noupdate -p %hs",
-			EXE,
-			G__SVC_CODE_ARG__
-		);
+
+		if (G__SVC_CODE_ARG__[0])
+			swprintf(
+				COMMAND,
+				MAX_PATH + 64,
+				L"\"%ls\" -worker -noupdate -p %hs",
+				EXE,
+				G__SVC_CODE_ARG__
+			);
+		else
+			swprintf(COMMAND, MAX_PATH + 64, L"\"%ls\" -worker -noupdate", EXE);
+
 		memset(&SI, 0, sizeof(SI));
 		SI.cb = sizeof(SI);
 		SI.lpDesktop = L"winsta0\\default";
@@ -877,9 +1160,18 @@ int
 	SERVICE_RUN(const char *CODE, int NO_UPDATE)
 {
 	SERVICE_TABLE_ENTRYW	TABLE[2];
+	char					KEPT[16];
 
-	snprintf(G__SVC_CODE_ARG__, sizeof(G__SVC_CODE_ARG__), "%s", CODE);
 	G__SVC_NO_UPDATE__ = NO_UPDATE;
+	G__SVC_CODE_ARG__[0] = '\0';
+
+	/* INSTALLED BY AN OLDER INWAY: THE CODE MOVES OFF THE COMMAND LINE */
+	if (CODE[0] && SECRET_SAVE(CODE, NULL))
+		FORGET_CODE_ARG(NO_UPDATE);
+
+	if (!SERVICE_LOAD_SECRET(KEPT, sizeof(KEPT), NULL, 0))
+		snprintf(G__SVC_CODE_ARG__, sizeof(G__SVC_CODE_ARG__), "%s", CODE);
+
 	TABLE[0].lpServiceName = SVC_NAME;
 	TABLE[0].lpServiceProc = SERVICE_MAIN;
 	TABLE[1].lpServiceName = NULL;
@@ -1023,14 +1315,15 @@ int
 }
 
 int
-	SERVICE_INSTALL_USER(const char *CODE, int NO_UPDATE)
+	SERVICE_INSTALL_USER(const char *CODE, int NO_UPDATE, const char *ALLOW)
 {
 	STARTUPINFOW		SI;
 	PROCESS_INFORMATION	PI;
 	WCHAR				DIR[MAX_PATH];
 	WCHAR				TARGET[MAX_PATH];
 	WCHAR				EXE[MAX_PATH];
-	WCHAR				COMMAND[MAX_PATH + 64];
+	WCHAR				COMMAND[MAX_PATH + 320];
+	WCHAR				LIST[280];
 	char				*DIR_TEXT;
 	HKEY				KEY;
 	int					COPIED;
@@ -1068,13 +1361,19 @@ int
 	}
 
 	SAY_LANG("", STR_I_USER_SETUP);
+	LIST[0] = L'\0';
+
+	if (ALLOW && ALLOW[0])
+		swprintf(LIST, 280, L" -allow %hs", ALLOW);
+
 	swprintf(
 		COMMAND,
-		MAX_PATH + 64,
-		L"\"%ls\" -background -p %hs%ls",
+		MAX_PATH + 320,
+		L"\"%ls\" -background -p %hs%ls%ls",
 		TARGET,
 		CODE,
-		NO_UPDATE ? L" -noupdate" : L""
+		NO_UPDATE ? L" -noupdate" : L"",
+		LIST
 	);
 
 	if (
@@ -1144,14 +1443,14 @@ int
 int
 	SERVICE_UNINSTALL_USER(void)
 {
-	WCHAR	COMMAND[MAX_PATH + 64];
+	WCHAR	COMMAND[MAX_PATH + 320];
 	WCHAR	DIR[MAX_PATH];
 	WCHAR	TARGET[MAX_PATH];
 	HKEY	KEY;
 	int		FOUND;
 	int		I;
 
-	USER_COMMAND(COMMAND, MAX_PATH + 64);
+	USER_COMMAND(COMMAND, MAX_PATH + 320);
 	FOUND = STOP_USER_SERVER() || COMMAND[0];
 
 	if (USER_DIR(DIR))
@@ -1309,12 +1608,12 @@ static HANDLE
 }
 
 /*
-# INWAY.EXE -<MODE> "2.253 - LAPTOP" (-TO "2.98" WHEN TO IS GIVEN) AS THE PERSON
-# SIGNED IN TO THIS SESSION, ON THEIR DESKTOP. NULL WHEN NOBODY IS SIGNED IN.
-# ONLY THE FULL SERVER CAN DO IT.
+# "INWAY.EXE <ARGS>" AS THE PERSON SIGNED IN TO THIS SESSION, ON THEIR
+# DESKTOP, WITH NO WINDOW. NULL WHEN NOBODY IS SIGNED IN. ONLY THE FULL SERVER
+# CAN DO IT.
 */
-static HANDLE
-	START_AS_SIGNED_IN(const char *MODE, const char *WHO, const char *TO)
+HANDLE
+	SERVICE_START_AS_USER(const WCHAR *ARGS)
 {
 	typedef BOOL		(WINAPI *T_USER_TOKEN)(ULONG SESSION, PHANDLE TOKEN);
 	typedef BOOL		(WINAPI *T_MAKE_ENV)(LPVOID *ENV, HANDLE T, BOOL I);
@@ -1331,7 +1630,7 @@ static HANDLE
 	LPVOID				ENV;
 	DWORD				SESSION;
 	WCHAR				EXE[MAX_PATH];
-	WCHAR				COMMAND[MAX_PATH + 256];
+	WCHAR				COMMAND[MAX_PATH + 512];
 
 	PROCESS = NULL;
 	WTS = LoadLibraryW(L"wtsapi32.dll");
@@ -1378,26 +1677,7 @@ static HANDLE
 			ENV = NULL;
 
 		EXE_PATH(EXE);
-
-		if (TO)
-			swprintf(
-				COMMAND,
-				MAX_PATH + 256,
-				L"\"%ls\" -%hs \"%hs\" -to \"%hs\"",
-				EXE,
-				MODE,
-				WHO,
-				TO
-			);
-		else
-			swprintf(
-				COMMAND,
-				MAX_PATH + 256,
-				L"\"%ls\" -%hs \"%hs\"",
-				EXE,
-				MODE,
-				WHO
-			);
+		swprintf(COMMAND, MAX_PATH + 512, L"\"%ls\" %ls", EXE, ARGS);
 
 		memset(&SI, 0, sizeof(SI));
 		SI.cb = sizeof(SI);
@@ -1437,6 +1717,20 @@ static HANDLE
 		FreeLibrary(USERENV);
 
 	return (PROCESS);
+}
+
+/* INWAY.EXE -<MODE> "2.253 - LAPTOP" (-TO "2.98" WHEN TO IS GIVEN) */
+static HANDLE
+	START_AS_SIGNED_IN(const char *MODE, const char *WHO, const char *TO)
+{
+	WCHAR	ARGS[256];
+
+	if (TO)
+		swprintf(ARGS, 256, L"-%hs \"%hs\" -to \"%hs\"", MODE, WHO, TO);
+	else
+		swprintf(ARGS, 256, L"-%hs \"%hs\"", MODE, WHO);
+
+	return (SERVICE_START_AS_USER(ARGS));
 }
 
 /*
@@ -1594,11 +1888,11 @@ void
 static void
 	READ_USER_INFO(void)
 {
-	WCHAR	COMMAND[MAX_PATH + 64];
+	WCHAR	COMMAND[MAX_PATH + 320];
 	WCHAR	*P;
 	HANDLE	EVENT;
 
-	USER_COMMAND(COMMAND, MAX_PATH + 64);
+	USER_COMMAND(COMMAND, MAX_PATH + 320);
 	P = wcsstr(COMMAND, L" -p ");
 
 	if (!G_SVC_CODE[0] && P && lstrlenW(P + 4) >= 6)
@@ -1629,6 +1923,7 @@ void
 
 	G_SVC_RUNNING = 0;
 	G_SVC_CODE[0] = '\0';
+	SERVICE_LOAD_SECRET(G_SVC_CODE, sizeof(G_SVC_CODE), NULL, 0); /* ADMINS */
 	M = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
 
 	if (!M)
@@ -1661,7 +1956,8 @@ void
 		{
 			P = wcsstr(CONFIG->lpBinaryPathName, L" -p ");
 
-			if (P)
+			/* AN OLDER SERVICE THAT HAS NOT STARTED WITH THIS VERSION YET */
+			if (P && !G_SVC_CODE[0])
 			{
 				WideCharToMultiByte(
 					CP_UTF8,
@@ -1764,13 +2060,14 @@ int
 /*  \\//  |                    INSTALL AND REMOVE                    |  \\//  */
 /*   \/   #==========================================================#   \/   */
 int
-	SERVICE_INSTALL(const char *CODE, int NO_UPDATE)
+	SERVICE_INSTALL(const char *CODE, int NO_UPDATE, const char *ALLOW)
 {
 	WCHAR						DIR[MAX_PATH];
 	WCHAR						TARGET[MAX_PATH];
 	WCHAR						EXE[MAX_PATH];
 	WCHAR						BIN[MAX_PATH + 64];
-	WCHAR						COMMAND[MAX_PATH + 256];
+	WCHAR						COMMAND[MAX_PATH + 512];
+	char						SCOPE[256];
 	char						*DIR_TEXT;
 	SC_HANDLE					M;
 	SC_HANDLE					S;
@@ -1834,14 +2131,20 @@ int
 	}
 
 	SAY_LANG("", STR_I_SETUP);
-	swprintf(
-		BIN,
-		MAX_PATH + 64,
-		L"\"%ls\" -service -p %hs%ls",
-		TARGET,
-		CODE,
-		NO_UPDATE ? L" -noupdate" : L""
-	);
+
+	/* THE CODE GOES WHERE ONLY SYSTEM AND ADMINS CAN READ IT */
+	if (SECRET_SAVE(CODE, ALLOW))
+		SERVICE_COMMAND(TARGET, NO_UPDATE, BIN, MAX_PATH + 64);
+	else if (NO_UPDATE)
+		swprintf(
+			BIN,
+			MAX_PATH + 64,
+			L"\"%ls\" -service -p %hs -noupdate",
+			TARGET,
+			CODE
+		);
+	else
+		swprintf(BIN, MAX_PATH + 64, L"\"%ls\" -service -p %hs", TARGET, CODE);
 
 	if (S)
 		ChangeServiceConfigW(
@@ -1901,14 +2204,16 @@ int
 	ChangeServiceConfig2W(S, SERVICE_CONFIG_FAILURE_ACTIONS, &FAILURE);
 	SAY_LANG("", STR_I_FIREWALL);
 	FIREWALL_DELETE(FW_RULE);
+	FIREWALL_SCOPE(ALLOW, SCOPE, sizeof(SCOPE));
 	swprintf(
 		COMMAND,
-		MAX_PATH + 256,
+		MAX_PATH + 512,
 		L"netsh advfirewall firewall add rule name=\"%ls\" dir=in "
-		L"action=allow protocol=TCP localport=%d remoteip=localsubnet "
+		L"action=allow protocol=TCP localport=%d remoteip=%hs "
 		L"profile=any program=\"%ls\"",
 		FW_RULE,
 		INWAY_PORT,
+		SCOPE,
 		TARGET
 	);
 	RUN_QUIET(COMMAND);
@@ -1985,7 +2290,10 @@ int
 	);
 
 	if (RESULT == SVC_DONE)
+	{
 		FIREWALL_DELETE(FW_NAME_RULE); /* THE SERVICE ADDED IT ITSELF */
+		RegDeleteKeyExW(HKEY_LOCAL_MACHINE, SECRET_KEY, KEY_WOW64_64KEY, 0);
+	}
 
 	return (RESULT);
 }

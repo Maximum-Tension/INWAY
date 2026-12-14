@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/09 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -56,6 +56,7 @@
  * #define FALSE
  * #define FILE_ATTRIBUTE_DIRECTORY
  * #define FILE_ATTRIBUTE_NORMAL
+ * #define FILE_ATTRIBUTE_REPARSE_POINT
  * #define FILE_FLAG_SEQUENTIAL_SCAN
  * #define FILE_SHARE_DELETE
  * #define FILE_SHARE_READ
@@ -149,7 +150,6 @@
  * HWND		GetClipboardOwner(void);
  * DWORD	GetClipboardSequenceNumber(void);
  * DWORD	GetCurrentProcessId(void);
- * DWORD	GetEnvironmentVariableW(LPCWSTR, LPWSTR, DWORD);
  * DWORD	GetFileAttributesW(LPCWSTR);
  * BOOL		GetFileSizeEx(HANDLE, PLARGE_INTEGER);
  * BOOL		GetMessageW(LPMSG, HWND, UINT, UINT);
@@ -298,10 +298,6 @@
  * #define CLIP_MAX_TEXT
  * struct S_CLIP;
  */
-#include "host.h"
-/******* """"""""
- * int	G_WORKER;
- */
 /* **************************** [^] INCLUDES [^] **************************** */
 
 #ifndef WM_CLIPBOARDUPDATE
@@ -412,6 +408,16 @@ static WCHAR
 	return (OUTPUT);
 }
 
+/* A LINK (JUNCTION, SYMLINK) ON THE WAY IS REMOVED ITSELF, NEVER FOLLOWED */
+static int
+	IS_LINK(DWORD ATTRIBUTES)
+{
+	return (
+		ATTRIBUTES != INVALID_FILE_ATTRIBUTES &&
+		(ATTRIBUTES & FILE_ATTRIBUTE_REPARSE_POINT)
+	);
+}
+
 static void
 	DELETE_TREE(const WCHAR *PATH)
 {
@@ -419,6 +425,20 @@ static void
 	HANDLE				FIND;
 	WCHAR				*MASK;
 	WCHAR				*CHILD;
+	DWORD				ATTRIBUTES;
+
+	ATTRIBUTES = GetFileAttributesW(PATH);
+
+	if (ATTRIBUTES == INVALID_FILE_ATTRIBUTES)
+		return ;
+
+	if (IS_LINK(ATTRIBUTES))
+	{
+		if (!RemoveDirectoryW(PATH))
+			DeleteFileW(PATH);
+
+		return ;
+	}
 
 	MASK = JOIN_PATH(PATH, L"*");
 
@@ -440,7 +460,12 @@ static void
 			if (!CHILD)
 				continue ;
 
-			if (FD.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+			if (IS_LINK(FD.dwFileAttributes))
+			{
+				if (!RemoveDirectoryW(CHILD))
+					DeleteFileW(CHILD);
+			}
+			else if (FD.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
 				DELETE_TREE(CHILD);
 			else
 			{
@@ -469,6 +494,10 @@ static void
 	FILETIME			NOW;
 	ULARGE_INTEGER		A;
 	ULARGE_INTEGER		B;
+
+	/* SOMEONE MADE OUR FOLDER A LINK TO ANOTHER ONE: NOTHING IS TOUCHED */
+	if (IS_LINK(GetFileAttributesW(BASE)))
+		return ;
 
 	GetSystemTimeAsFileTime(&NOW);
 	A.LowPart = NOW.dwLowDateTime;
@@ -1707,16 +1736,14 @@ struct S_CLIP
 	C->IGNORE_SEQ = -1;
 	C->NUMBER = (int)InterlockedIncrement(&G__NUMBER__);
 	/*
-	# THE BACKGROUND SERVICE RUNS AS SYSTEM: ITS TEMP FOLDER IS NOT READABLE
-	# FOR THE PERSON AT THE PC, SO IT USES C:\USERS\PUBLIC INSTEAD.
+	# THE PERSON'S OWN TEMP FOLDER: NOBODY ELSE CAN PUT A LINK IN IT. THE
+	# BACKGROUND SERVICE DOES NOT GET HERE; ITS HELPER (CLIPHELP.C) RUNS AS
+	# THE PERSON SIGNED IN.
 	*/
-	LEN = 0;
+	LEN = GetTempPathW(MAX_PATH, ROOT);
 
-	if (G_WORKER)
-		LEN = GetEnvironmentVariableW(L"PUBLIC", ROOT, MAX_PATH);
-
-	if (!LEN || LEN >= MAX_PATH - 32)
-		LEN = GetTempPathW(MAX_PATH, ROOT);
+	if (LEN >= MAX_PATH - 32)
+		LEN = 0;
 
 	while (LEN && ROOT[LEN - 1] == L'\\')
 		ROOT[--LEN] = L'\0';

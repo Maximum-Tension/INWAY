@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/11/17 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -25,6 +25,9 @@
 # HIDDEN ADMIN COPY TAKES THE CONNECTION OVER (HOST_TAKE_OVER). NO: THE
 # SESSION GOES ON WITH NORMAL RIGHTS. THE NORMAL-RIGHTS SERVER (G_BACKGROUND)
 # NEVER ASKS.
+# HOST_SET_ALLOW("192.168.1.10,192.168.1.0/24"): ONLY THESE ADDRESSES GET AN
+# ANSWER (-ALLOW). IN THE SERVICE, COPY AND PASTE RUN IN A HELPER AS THE PERSON
+# SIGNED IN (CLIPHELP.C), NEVER WITH SYSTEM RIGHTS.
 */
 
 #ifndef HOST_H
@@ -54,5 +57,6 @@ extern SOCKET		OPEN_LISTENER(void);
 extern void			HOST_START(void);
 extern DWORD WINAPI	HOST_THREAD(LPVOID PARAMETER);
 extern int			HOST_TAKE_OVER(const char *PIPE_NAME);
+extern int			HOST_SET_ALLOW(const char *TEXT);
 
 #endif /* !HOST_H */

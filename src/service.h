@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/11/24 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -36,6 +36,10 @@
 # WAY ("-ASK"), ALSO FOR GOING THROUGH THIS PC TO ANOTHER ONE (TO). IT
 # RETURNS LIKE HTMLUI_ASK(), OR ASK_NOBODY WHEN THE SCREEN IS LOCKED OR NOBODY
 # IS SIGNED IN: THEN ONLY THE CODE WORKS.
+# A SERVER'S CODE AND ITS -ALLOW LIST ARE KEPT IN HKLM\SOFTWARE\INWAY, WHICH
+# ONLY SYSTEM AND ADMINS CAN READ (SERVICE_LOAD_SECRET), NOT ON ITS COMMAND
+# LINE. SERVICE_START_AS_USER() STARTS "INWAY.EXE <ARGS>" AS THE PERSON SIGNED
+# IN, LIKE THE BANNER: THE CLIPBOARD HELPER (CLIPHELP.C) RUNS THAT WAY.
 */
 
 #ifndef SERVICE_H
@@ -72,17 +76,32 @@ extern int		SERVICE_WORKER(void);
 extern void		SERVICE_READ_INFO(void);
 extern int		SERVICE_IS_ADMIN(void);
 extern int		SERVICE_RELAUNCH_AS_ADMIN(const char *PARAMETERS);
-extern int		SERVICE_INSTALL(const char *CODE, int NO_UPDATE);
+extern int		SERVICE_INSTALL(
+	const char *CODE,
+	int NO_UPDATE,
+	const char *ALLOW
+);
 extern int		SERVICE_SWAP(void);
 extern int		SERVICE_UNINSTALL(void);
 extern int		SERVICE_REMOVE_OLD(void);
 extern int		SERVICE_EXISTS(void);
-extern int		SERVICE_INSTALL_USER(const char *CODE, int NO_UPDATE);
+extern int		SERVICE_INSTALL_USER(
+	const char *CODE,
+	int NO_UPDATE,
+	const char *ALLOW
+);
 extern int		SERVICE_UNINSTALL_USER(void);
 extern int		SERVICE_RUN_USER(const char *CODE, int NO_UPDATE);
 extern HANDLE	SERVICE_NOTICE_START(const char *WHO);
 extern int		SERVICE_ASK(SOCKET S, const char *WHO, const char *TO);
 extern void		SERVICE_NOTICE_STOP(HANDLE PROCESS);
 extern void		SERVICE_DIR(WCHAR *OUTPUT);
+extern HANDLE	SERVICE_START_AS_USER(const WCHAR *ARGS);
+extern int		SERVICE_LOAD_SECRET(
+	char *CODE,
+	size_t CODE_CAP,
+	char *ALLOW,
+	size_t CAP
+);
 
 #endif /* !SERVICE_H */

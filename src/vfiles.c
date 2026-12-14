@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/12/09 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/09 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -1478,7 +1478,11 @@ static HRESULT STDMETHODCALLTYPE
 	return (DATA_S_SAMEFORMATETC);
 }
 
-/* EXPLORER SAYS "PASTE SUCCEEDED" AND SUCH HERE: NOTHING TO KEEP */
+/*
+# EXPLORER SAYS "PASTE SUCCEEDED" AND SUCH HERE, ALWAYS IN MEMORY: NOTHING TO
+# KEEP. ANYTHING ELSE IS REFUSED AND LEFT ALONE: RELEASING A FILE OR A STREAM
+# SOMEONE ELSE HANDED IN COULD DELETE THEIR FILE.
+*/
 static HRESULT STDMETHODCALLTYPE
 	DATA_SET(
 		IDataObject *SELF,
@@ -1489,6 +1493,9 @@ static HRESULT STDMETHODCALLTYPE
 {
 	(void)SELF;
 	(void)FORMAT;
+
+	if (!MEDIUM || MEDIUM->tymed != TYMED_HGLOBAL)
+		return (DV_E_TYMED);
 
 	if (RELEASE)
 		ReleaseStgMedium(MEDIUM);

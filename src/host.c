@@ -8,14 +8,16 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/09 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
 /*
 # THE SHARING SIDE. ONE THREAD ACCEPTS CONNECTIONS, ONE THREAD PER CONNECTION
 # CHECKS THE CODE AND SENDS THE SCREEN, AND ONE MORE THREAD PLAYS BACK THE MOUSE
-# AND KEYBOARD.
+# AND KEYBOARD. WITH -ALLOW, ONLY THOSE ADDRESSES GET AN ANSWER AT ALL. THE
+# BACKGROUND SERVICE AND THE NORMAL-RIGHTS SERVER WRITE WHO CAME AND WHAT
+# HAPPENED INTO INWAY.LOG NEXT TO THEIR EXE.
 */
 
 /* **************************** [v] INCLUDES [v] **************************** */
@@ -118,6 +120,7 @@
  * #define InterlockedCompareExchange
  * #define InterlockedDecrement
  * #define InterlockedExchange
+ * #define InterlockedIncrement
  * #define INVALID_HANDLE_VALUE
  * #define KEYEVENTF_EXTENDEDKEY
  * #define KEYEVENTF_KEYUP
@@ -324,6 +327,7 @@
 #include "net.h"
 /******* """""""
  * struct S_LINK;
+ * int		ALLOW_PARSE(const char *, uint32_t *, uint32_t *, int);
  * void	IP_SHORT(uint32_t, char *, size_t);
  * void	NAME_ANSWER_START(void);
  * void	LINK_FREE(struct S_LINK *);
@@ -400,7 +404,20 @@
 #include "update.h"
 /******* """"""""""
  * int	UPDATE_DUE(void);
+ * void	UPDATE_LOG(const char *, ...);
  * void	UPDATE_NOW(void);
+ */
+#include "cliphelp.h"
+/******* """"""""""""
+ * struct S_HELPER;
+ * void				HELPER_RECEIVE(
+ * 	struct S_HELPER *,
+ * 	uint32_t,
+ * 	const uint8_t *,
+ * 	uint32_t
+ * );
+ * struct S_HELPER	*HELPER_START(struct S_LINK *, const char *);
+ * void				HELPER_STOP(struct S_HELPER *);
  */
 /* **************************** [^] INCLUDES [^] **************************** */
 
@@ -411,6 +428,10 @@ int						G_BACKGROUND = 0;
 int						G_CODE = 0;
 SOCKET					G_LISTEN = INVALID_SOCKET;
 static volatile LONG	G__BUSY__ = 0; /* A REQUEST OR SESSION IS OPEN */
+static volatile LONG	G__OPEN__ = 0; /* CONNECTION THREADS RUNNING NOW */
+static uint32_t			G__ALLOW_NETS__[32]; /* -ALLOW, HOST ORDER */
+static uint32_t			G__ALLOW_MASKS__[32];
+static int				G__ALLOW_COUNT__ = 0; /* 0 = EVERY ADDRESS */
 static volatile LONG	G__UPDATING_SINCE__ = 0; /* TICK, 0 = NOT UPDATING */
 /* **************************** [^] GLOBALS [^] ***************************** */
 
@@ -469,7 +490,8 @@ static int
 struct	S_SESSION
 {
 	struct S_LINK	*LINK;
-	struct S_CLIP	*CLIP;
+	struct S_CLIP	*CLIP; /* COPY AND PASTE IN THIS PROCESS */
+	struct S_HELPER	*HELPER; /* OR, IN THE SERVICE, BY THE PERSON SIGNED IN */
 };
 
 static void
@@ -584,6 +606,8 @@ static DWORD WINAPI
 			FOLLOW_DESKTOP(&DESK);
 			PLAY_INPUT(&M);
 		}
+		else if (IS_CLIP_MSG(TYPE) && SESSION->HELPER)
+			HELPER_RECEIVE(SESSION->HELPER, TYPE, BUFFER, SIZE);
 		else if (IS_CLIP_MSG(TYPE))
 			CLIP_RECEIVE(SESSION->CLIP, TYPE, BUFFER, SIZE);
 	}
@@ -1100,7 +1124,15 @@ static void
 
 	LINK_INIT(&LINK, S);
 	SESSION.LINK = &LINK;
-	SESSION.CLIP = CLIP_START(&LINK, WHO);
+	SESSION.CLIP = NULL;
+	SESSION.HELPER = NULL;
+
+	/* THE SERVICE NEVER TOUCHES THE CLIPBOARD WITH SYSTEM RIGHTS */
+	if (G_WORKER)
+		SESSION.HELPER = HELPER_START(&LINK, WHO);
+	else
+		SESSION.CLIP = CLIP_START(&LINK, WHO);
+
 	HAVE_JPEG = JPEG_OPEN(&JPEG);
 	DESK = NULL;
 	FOLLOW_DESKTOP(&DESK);
@@ -1181,13 +1213,15 @@ static void
 	InterlockedExchange(&G_RUNNING, 0);
 	shutdown(S, SD_BOTH);
 
+	/* IT MAY BE WAITING UP TO 3 SECONDS FOR A PASTE TO BE READY */
 	if (INPUT)
 	{
-		WaitForSingleObject(INPUT, 3000);
+		WaitForSingleObject(INPUT, 5000);
 		CloseHandle(INPUT);
 	}
 
 	CLIP_STOP(SESSION.CLIP);
+	HELPER_STOP(SESSION.HELPER);
 
 	if (HAVE_JPEG)
 		JPEG_CLOSE(&JPEG);
@@ -1784,8 +1818,88 @@ static void
 	TEXT_ADDF(&T, LANG(ID), WHO);
 	TEXT_ADD(&T, "{0}");
 	NOTIFY("%s", T.DATA);
+	T.LEN = 0;
+
+	/* NO WINDOW TO SAY IT IN: INWAY.LOG KEEPS IT */
+	if (G_WORKER || G_BACKGROUND)
+	{
+		TEXT_ADDF(&T, LANG(ID), WHO);
+
+		if (T.DATA)
+			UPDATE_LOG("%s", T.DATA);
+	}
+
 	TEXT_FREE(&T);
 }
+
+/* .,,,,. #==========================================================# .,,,,. */
+/*  \\//  |                       -ALLOW LIST                        |  \\//  */
+/*   \/   #==========================================================#   \/   */
+/*
+# "-ALLOW 192.168.1.10,192.168.1.0/24": ONLY THESE ADDRESSES GET AN ANSWER.
+# 0 WHEN THE TEXT IS WRONG (NOTHING CHANGES THEN). "" ALLOWS EVERY ADDRESS.
+*/
+int
+	HOST_SET_ALLOW(const char *TEXT)
+{
+	uint32_t	NETS[32];
+	uint32_t	MASKS[32];
+	int			COUNT;
+
+	if (!TEXT || !TEXT[0])
+	{
+		G__ALLOW_COUNT__ = 0;
+		return (1);
+	}
+
+	COUNT = ALLOW_PARSE(TEXT, NETS, MASKS, 32);
+
+	if (COUNT <= 0)
+		return (0);
+
+	memcpy(G__ALLOW_NETS__, NETS, sizeof(NETS));
+	memcpy(G__ALLOW_MASKS__, MASKS, sizeof(MASKS));
+	G__ALLOW_COUNT__ = COUNT;
+	return (1);
+}
+
+/* INTO INWAY.LOG, AT MOST ONE LINE A SECOND: A PORT SCAN DOES NOT FILL IT */
+static void
+	REFUSED_LOG(const char *WHO)
+{
+	static volatile LONG	LAST = 0;
+	const LONG				NOW = (LONG)GetTickCount();
+	const LONG				BEFORE = LAST;
+
+	if (!G_WORKER && !G_BACKGROUND)
+		return ;
+
+	if ((DWORD)(NOW - BEFORE) < 1000)
+		return ;
+
+	if (InterlockedCompareExchange(&LAST, NOW, BEFORE) == BEFORE)
+		UPDATE_LOG(LANG(STR_N_NOT_ALLOWED), WHO);
+}
+
+static int
+	ALLOWED(uint32_t IP)
+{
+	int	I;
+
+	if (!G__ALLOW_COUNT__)
+		return (1);
+
+	for (I = 0; I < G__ALLOW_COUNT__; ++I)
+	{
+		if ((IP & G__ALLOW_MASKS__[I]) == G__ALLOW_NETS__[I])
+			return (1);
+	}
+
+	return (0);
+}
+/*   /\   #==========================================================#   /\   */
+/*  //\\  |                       -ALLOW LIST                        |  //\\  */
+/* '""""' #==========================================================# '""""' */
 
 /* .,,,,. #==========================================================# .,,,,. */
 /*  \\//  |                       WRONG CODES                        |  \\//  */
@@ -1800,6 +1914,7 @@ static void
 # RIGHT CODE FORGETS THE ADDRESS, AND SO DOES A DAY WITHOUT A WRONG CODE.
 */
 #define BAN_SLOTS 64 /* ADDRESSES IT REMEMBERS AT ONCE */
+#define HOST_MAX_OPEN 64 /* CONNECTIONS BEING ANSWERED AT ONCE, AT MOST */
 #define BAN_EVERY 5 /* WRONG CODES IN A ROW FOR EVERY BAN */
 #define BAN_FORGET_MS (24ULL * 60 * 60 * 1000)
 #define BAN_MAX_SECONDS (24 * 60 * 60)
@@ -1927,7 +2042,12 @@ static int
 	}
 	else
 	{
-		if (B->LAST && NOW - B->LAST > BAN_FORGET_MS)
+		/* A DAY WITHOUT A WRONG CODE, COUNTED FROM THE END OF THE LAST BAN */
+		if (
+			B->LAST &&
+			NOW - B->LAST > BAN_FORGET_MS &&
+			NOW - B->UNTIL > BAN_FORGET_MS
+		)
 			B->WRONG = 0;
 
 		B->LAST = NOW;
@@ -2065,7 +2185,7 @@ static void
 /* '""""' #==========================================================# '""""' */
 
 /* .,,,,. #==========================================================# .,,,,. */
-/*  \\//  |                   GOING THROUGH THIS PC                  |  \\//  */
+/*  \\//  |                  GOING THROUGH THIS PC                   |  \\//  */
 /*   \/   #==========================================================#   \/   */
 /*
 # A PC THAT CAN NOT BE REACHED FROM THE VIEWER (THE PC NEXT TO A TAILSCALE PC,
@@ -2213,13 +2333,12 @@ static void
 	closesocket(NEXT);
 }
 /*   /\   #==========================================================#   /\   */
-/*  //\\  |                   GOING THROUGH THIS PC                  |  //\\  */
+/*  //\\  |                  GOING THROUGH THIS PC                   |  //\\  */
 /* '""""' #==========================================================# '""""' */
 
-static DWORD WINAPI
-	CONNECTION_THREAD(LPVOID PARAMETER)
+static void
+	CONNECTION(SOCKET S)
 {
-	SOCKET				S;
 	struct sockaddr_in	PEER;
 	int					SIZE;
 	char				WHO[INWAY_WHO];
@@ -2234,12 +2353,20 @@ static DWORD WINAPI
 	struct S_NOTICE		NOTICE;
 	HANDLE				NOTICE_WATCH;
 
-	S = (SOCKET)(uintptr_t)PARAMETER;
 	memset(&PEER, 0, sizeof(PEER));
 	SIZE = sizeof(PEER);
 	getpeername(S, (struct sockaddr *)&PEER, &SIZE);
 	IP = ntohl(PEER.sin_addr.s_addr);
 	IP_SHORT(IP, WHO, sizeof(WHO));
+
+	/* NOT ON THE -ALLOW LIST: NOT ONE BYTE IS READ OR ANSWERED */
+	if (!ALLOWED(IP))
+	{
+		REFUSED_LOG(WHO);
+		closesocket(S);
+		return ;
+	}
+
 	/* FIRST THE VIEWER SENDS ITS CODE; 0 MEANS "PLEASE ASK THEM" */
 	TIMEOUT = 10000;
 	setsockopt(S, SOL_SOCKET, SO_RCVTIMEO, (char *)&TIMEOUT, sizeof(TIMEOUT));
@@ -2248,7 +2375,7 @@ static DWORD WINAPI
 	if (!RECV_ALL(S, &GOT, 4))
 	{
 		closesocket(S);
-		return (0);
+		return ;
 	}
 
 	TIMEOUT = 0;
@@ -2258,7 +2385,7 @@ static DWORD WINAPI
 	{
 		PASS_ON(S, WHO, IP); /* NOT FOR THIS PC: IT ONLY GOES THROUGH */
 		closesocket(S);
-		return (0);
+		return ;
 	}
 
 	READ_NAME(S, WHO, sizeof(WHO)); /* "2.253" -> "2.253 - LAPTOP-D746JUV9" */
@@ -2268,7 +2395,7 @@ static DWORD WINAPI
 	{
 		REPLY_BAN(S, BAN);
 		closesocket(S);
-		return (0);
+		return ;
 	}
 
 	/* A WRONG CODE NEVER HOLDS UP SOMEONE WITH THE RIGHT ONE */
@@ -2280,7 +2407,7 @@ static DWORD WINAPI
 		{
 			ANSWER_CODE(S, CHECK, BAN, WHO);
 			closesocket(S);
-			return (0);
+			return ;
 		}
 	}
 
@@ -2288,7 +2415,7 @@ static DWORD WINAPI
 	{
 		REPLY(S, REPLY_BUSY);
 		closesocket(S);
-		return (0);
+		return ;
 	}
 
 	if (GOT == 0 && (G_WORKER || G_BACKGROUND) && SERVER_UPDATING())
@@ -2296,7 +2423,7 @@ static DWORD WINAPI
 		InterlockedExchange(&G__BUSY__, 0);
 		REPLY(S, REPLY_UPDATING); /* UPDATE FIRST: NOBODY IS ASKED TWICE */
 		closesocket(S);
-		return (0);
+		return ;
 	}
 
 	/*
@@ -2318,7 +2445,7 @@ static DWORD WINAPI
 			InterlockedExchange(&G__BUSY__, 0);
 			REPLY(S, REPLY_NEED_CODE);
 			closesocket(S);
-			return (0);
+			return ;
 		}
 
 		if (ANSWER != 1)
@@ -2334,7 +2461,7 @@ static DWORD WINAPI
 				TELL("{d}", STR_N_GAVE_UP, WHO);
 
 			closesocket(S);
-			return (0);
+			return ;
 		}
 	}
 
@@ -2343,7 +2470,7 @@ static DWORD WINAPI
 		InterlockedExchange(&G__BUSY__, 0);
 		REPLY(S, REPLY_UPDATING); /* THEIR INWAY TRIES AGAIN BY ITSELF */
 		closesocket(S);
-		return (0);
+		return ;
 	}
 
 	ADMIN = NULL;
@@ -2412,6 +2539,13 @@ static DWORD WINAPI
 	LeaveCriticalSection(&G_CONSOLE_LOCK);
 	TELL("{g}", STR_N_STOPPED, WHO);
 	InterlockedExchange(&G__BUSY__, 0);
+}
+
+static DWORD WINAPI
+	CONNECTION_THREAD(LPVOID PARAMETER)
+{
+	CONNECTION((SOCKET)(uintptr_t)PARAMETER);
+	InterlockedDecrement(&G__OPEN__);
 	return (0);
 }
 /*   /\   #==========================================================#   /\   */
@@ -2465,6 +2599,14 @@ DWORD WINAPI
 			continue ;
 		}
 
+		/* A FLOOD OF CONNECTIONS DOES NOT TAKE THE PC DOWN */
+		if (InterlockedIncrement(&G__OPEN__) > HOST_MAX_OPEN)
+		{
+			InterlockedDecrement(&G__OPEN__);
+			closesocket(S);
+			continue ;
+		}
+
 		T = CreateThread(
 			NULL,
 			0,
@@ -2477,7 +2619,10 @@ DWORD WINAPI
 		if (T)
 			CloseHandle(T);
 		else
+		{
+			InterlockedDecrement(&G__OPEN__);
 			closesocket(S);
+		}
 	}
 
 	return (0);

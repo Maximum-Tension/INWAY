@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/11/18 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -46,6 +46,7 @@
  * #define MOVEFILE_WRITE_THROUGH
  * #define OPEN_ALWAYS
  * #define OPEN_EXISTING
+ * #define SRWLOCK_INIT
  * #define SYNCHRONIZE
  * #define WAIT_OBJECT_0
  * #define WAIT_TIMEOUT
@@ -57,10 +58,12 @@
  * typedef	LPVOID;
  * typedef	PROCESS_INFORMATION;
  * typedef	PUCHAR;
+ * typedef	SRWLOCK;
  * typedef	STARTUPINFOW;
  * typedef	SYSTEMTIME;
  * typedef	WCHAR;
  * typedef	WIN32_FIND_DATAW;
+ * void		AcquireSRWLockExclusive(PSRWLOCK);
  * BOOL		CloseHandle(HANDLE);
  * HANDLE	CreateEventW(LPSECURITY_ATTRIBUTES, BOOL, BOOL, LPCWSTR);
  * HANDLE	CreateFileW(
@@ -106,6 +109,7 @@
  * HANDLE	OpenEventW(DWORD, BOOL, LPCWSTR);
  * HANDLE	OpenProcess(DWORD, BOOL, DWORD);
  * BOOL		ReadFile(HANDLE, LPVOID, DWORD, LPDWORD, LPOVERLAPPED);
+ * void		ReleaseSRWLockExclusive(PSRWLOCK);
  * DWORD	ResumeThread(HANDLE);
  * BOOL		SetEvent(HANDLE);
  * void		Sleep(DWORD);
@@ -1181,13 +1185,16 @@ void
 /*  \\//  |                SERVERS UPDATE THEMSELVES                 |  \\//  */
 /*   \/   #==========================================================#   \/   */
 /*
-# THE BACKGROUND SERVICE HAS NO WINDOW, SO WHAT IT DOES ABOUT UPDATES GOES
-# INTO INWAY.LOG NEXT TO ITS EXE. THE FILE STARTS OVER WHEN IT PASSES 64 KB.
+# THE BACKGROUND SERVICE HAS NO WINDOW, SO WHAT IT DOES (UPDATES, WHO CAME,
+# WRONG CODES, BANS) GOES INTO INWAY.LOG NEXT TO ITS EXE. PAST 1 MB THE FILE
+# BECOMES INWAY.OLD.LOG AND A NEW ONE STARTS, SO THE LAST 1-2 MB ARE KEPT.
 */
 void
 	UPDATE_LOG(const char *FORMAT, ...)
 {
+	static SRWLOCK	LOG_LOCK = SRWLOCK_INIT; /* CONNECTION THREADS LOG TOO */
 	WCHAR			PATH[MAX_PATH];
+	WCHAR			OLD[MAX_PATH];
 	WCHAR			*SLASH;
 	HANDLE			FILE_HANDLE;
 	SYSTEMTIME		NOW;
@@ -1224,6 +1231,7 @@ void
 
 	LINE[N++] = '\r';
 	LINE[N++] = '\n';
+	AcquireSRWLockExclusive(&LOG_LOCK);
 	FILE_HANDLE = CreateFileW(
 		PATH,
 		FILE_APPEND_DATA,
@@ -1235,27 +1243,36 @@ void
 	);
 
 	if (FILE_HANDLE == INVALID_HANDLE_VALUE)
+	{
+		ReleaseSRWLockExclusive(&LOG_LOCK);
 		return ;
+	}
 
-	if (GetFileSizeEx(FILE_HANDLE, &SIZE) && SIZE.QuadPart > 65536)
+	if (GetFileSizeEx(FILE_HANDLE, &SIZE) && SIZE.QuadPart > 1048576)
 	{
 		CloseHandle(FILE_HANDLE);
+		lstrcpyW(SLASH + 1, L"INWAY.old.log");
+		lstrcpyW(OLD, PATH);
+		lstrcpyW(SLASH + 1, L"INWAY.log");
+		MoveFileExW(PATH, OLD, MOVEFILE_REPLACE_EXISTING);
 		FILE_HANDLE = CreateFileW(
 			PATH,
-			GENERIC_WRITE,
+			FILE_APPEND_DATA,
 			FILE_SHARE_READ,
 			NULL,
-			CREATE_ALWAYS,
+			OPEN_ALWAYS,
 			0,
 			NULL
 		);
-
-		if (FILE_HANDLE == INVALID_HANDLE_VALUE)
-			return ;
 	}
 
-	WriteFile(FILE_HANDLE, LINE, (DWORD)N, &DONE, NULL);
-	CloseHandle(FILE_HANDLE);
+	if (FILE_HANDLE != INVALID_HANDLE_VALUE)
+	{
+		WriteFile(FILE_HANDLE, LINE, (DWORD)N, &DONE, NULL);
+		CloseHandle(FILE_HANDLE);
+	}
+
+	ReleaseSRWLockExclusive(&LOG_LOCK);
 }
 
 /* A RANDOM NUMBER OF MILLISECONDS FROM 0 TO RANGE */

@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/09 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -200,6 +200,8 @@ static const char	*const G__EN__[STR__COUNT] =
 		"  INWAY.exe -install            same, with a random code (or the\n"
 		"                                one the server already has)\n"
 		"      ... -install -p 938572 -noupdate   same, but no auto update\n"
+		"      ... -install -allow 192.168.1.10,192.168.2.0/24\n"
+		"                                only these PCs can connect\n"
 		"  INWAY.exe -uninstall          remove that again\n"
 		"  INWAY.exe -removeold          remove the old CONNECT tool\n"
 		"  INWAY.exe -lang tr            language: en or tr\n"
@@ -240,7 +242,10 @@ static const char	*const G__EN__[STR__COUNT] =
 	[STR_BANNED_RETRY] = "Too many wrong codes. Try again in %s.",
 	[STR_TIME_H] = "%u h",
 	[STR_TIME_M] = "%u min",
-	[STR_TIME_S] = "%u sec"
+	[STR_TIME_S] = "%u sec",
+	[STR_N_NOT_ALLOWED] = "%s is not on the -allow list: not answered.",
+	[STR_E_ALLOW] =
+		"-allow needs addresses, like:  -allow 192.168.1.10,192.168.2.0/24"
 };
 /*   /\   #==========================================================#   /\   */
 /*  //\\  |                         ENGLISH                          |  //\\  */
@@ -414,6 +419,8 @@ static const char	*const G__TR__[STR__COUNT] =
 		"  INWAY.exe -install            aynısı, rastgele kodla (ya da\n"
 		"                                sunucunun zaten olan koduyla)\n"
 		"      ... -install -p 938572 -noupdate   otomatik güncellemesiz\n"
+		"      ... -install -allow 192.168.1.10,192.168.2.0/24\n"
+		"                                yalnızca bu bilgisayarlar bağlanır\n"
 		"  INWAY.exe -uninstall          bunu geri kaldır\n"
 		"  INWAY.exe -removeold          eski CONNECT aracını kaldır\n"
 		"  INWAY.exe -lang en            dil: en ya da tr\n"
@@ -456,7 +463,10 @@ static const char	*const G__TR__[STR__COUNT] =
 	[STR_BANNED_RETRY] = "Çok fazla yanlış kod. %s sonra tekrar deneyin.",
 	[STR_TIME_H] = "%u sa",
 	[STR_TIME_M] = "%u dk",
-	[STR_TIME_S] = "%u sn"
+	[STR_TIME_S] = "%u sn",
+	[STR_N_NOT_ALLOWED] = "%s -allow listesinde yok: cevap verilmedi.",
+	[STR_E_ALLOW] =
+		"-allow adres ister, örneğin:  -allow 192.168.1.10,192.168.2.0/24"
 };
 /*   /\   #==========================================================#   /\   */
 /*  //\\  |                         TURKISH                          |  //\\  */

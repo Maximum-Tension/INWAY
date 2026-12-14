@@ -143,6 +143,7 @@ When the other PC has an INWAY older than **20.26.12.09**, files still go the ol
 | `INWAY.exe -c A 482382 2.253`  | Reach `2.253` through PC `A` (see "Through another PC")               |
 | `INWAY.exe -install -p 938572` | Share this PC all the time, also on the lock screen (servers)         |
 | `INWAY.exe -install`           | Same, with a random code (or the one the server already has)          |
+| `INWAY.exe -allow 10.0.0.5`    | Only `10.0.0.5` can connect (a list works too, see "Servers")         |
 | `INWAY.exe -uninstall`         | Remove that again                                                     |
 | `INWAY.exe -removeold`         | Remove the old CONNECT tool from this PC                              |
 | `INWAY.exe -lang tr`           | Language: `en` or `tr` (normally it follows Windows)                  |
@@ -212,15 +213,23 @@ With **Yes**, INWAY copies itself to `C:\Program Files\INWAY`, installs a Window
 * in "Do you want to allow this app?" popups,
 * and **`CTRL` + `ALT` + `DEL`** works from the menu.
 
-The person at that PC still sees the small "2.253 is controlling this PC" window with its **Disconnect** button. The service runs with system rights, so it doesn't show that window itself: it starts a small helper as the person signed in, with that person's normal rights. A window with system rights on someone's desktop would be a way into the whole PC.
+The person at that PC still sees the small "2.253 is controlling this PC" window with its **Disconnect** button. The service runs with system rights, so it doesn't show that window itself: it starts a small helper as the person signed in, with that person's normal rights. A window with system rights on someone's desktop would be a way into the whole PC. **Copy and paste work the same way:** a helper running as the person signed in does them, never the service.
 
 With **No**, INWAY copies itself to `%LOCALAPPDATA%\INWAY` and starts from your account's sign-in list, with no window. It can't use admin windows or the lock screen, and the first time Windows asks about the firewall like for any program. To make it the full server later, run the same `-install` again and click **Yes**: the full server replaces it.
 
-**A server takes the code, or asks for Accept.** Without the code, the person signed in at the server gets the same **Accept / Cancel** window as on a normal INWAY (the full server shows it with that person's normal rights, like the small window above). When the server is **locked, or nobody is signed in**, there is nobody to click, so then **only its code works**. After 5 wrong codes in a row it waits 30 seconds before it takes the next one.
+**A server takes the code, or asks for Accept.** Without the code, the person signed in at the server gets the same **Accept / Cancel** window as on a normal INWAY (the full server shows it with that person's normal rights, like the small window above). When the server is **locked, or nobody is signed in**, there is nobody to click, so then **only its code works**. Too many wrong codes ban that address for a while (see [Security](#security)).
 
 To change the code, run `-install` again with the new one after `-p`. To take it out: `INWAY.exe -uninstall`. It only asks for admin rights when the full server is installed.
 
-**Servers update themselves.** The service asks GitHub for a new release every 6 hours. The first check comes 3 to 15 minutes after it starts, and the times are spread a little, so many servers behind one internet connection don't all ask at once. A new `INWAY.exe` is downloaded and checked against GitHub's SHA-256, then it **waits until nobody is connected**: it never drops a session. Then it stops the service, takes the place of the old EXE and starts the service again. The code, the port and the firewall rule stay the same. What happens is written to `C:\Program Files\INWAY\INWAY.log`.
+**Only some PCs may connect: `-allow`.** Give the addresses of the PCs you control servers from, or whole networks (`/24`), separated by commas, without spaces, up to 32:
+
+```bat
+INWAY.exe -install -p 938572 -allow 192.168.1.10,192.168.1.11,10.8.0.0/24
+```
+
+The server then **doesn't answer any other address at all**, not even with "wrong code", and the firewall rule takes the same list instead of "local network". Running `-install` again without `-allow` lets the whole local network in again.
+
+**Servers update themselves.** The service asks GitHub for a new release every 6 hours. The first check comes 3 to 15 minutes after it starts, and the times are spread a little, so many servers behind one internet connection don't all ask at once. A new `INWAY.exe` is downloaded and checked against GitHub's SHA-256, then it **waits until nobody is connected**: it never drops a session. Then it stops the service, takes the place of the old EXE and starts the service again. The code, the `-allow` list, the port and the firewall rule stay the same. What happens is written to `C:\Program Files\INWAY\INWAY.log`.
 
 **A server also looks just before it lets someone in** (at most once in 10 minutes, GitHub allows 60 looks an hour). When a new INWAY is out, it answers "updating", updates itself, and the other PC connects again by itself a few seconds later. The normal-rights server does all of this too.
 
@@ -321,6 +330,7 @@ MAKE32.bat
 | [`src/viewer.c`](src/viewer.c)       | Controlling side: the remote window, Windows key, `CTRL` + `ALT` + `DEL` |
 | [`src/codec.c`](src/codec.c)         | Lossless tile packer and JPEG through Windows Imaging Component          |
 | [`src/clipboard.c`](src/clipboard.c) | Copy and paste of text, files and folders                                |
+| [`src/cliphelp.c`](src/cliphelp.c)   | The service's copy and paste helper, runs as the person signed in        |
 | [`src/vfiles.c`](src/vfiles.c)       | Files that only download when they are pasted (virtual files)            |
 | [`src/cursor.c`](src/cursor.c)       | The yellow arrow with the other PC's name                                |
 | [`src/htmlui.c`](src/htmlui.c)       | The styled popups (MSHTML, like HTA files)                               |
@@ -364,10 +374,16 @@ Every sentence is in [`src/lang.c`](src/lang.c), one table per language. To add 
 
 * **The connection is not encrypted.** Someone who can watch the traffic on your network can see the screen and the keys, also a password typed on the lock screen. Use it at home or in your office, not on a public network.
 * **Who gets in:** only someone with the code, or someone you click **Accept** for. Every wrong code costs 2 seconds, and one address tries one code at a time.
+* **The open port alone gives nothing.** INWAY has no "run this program" or "run this script" message: without the code or an **Accept**, the other PC gets no screen, no keys and no files. **With the code, it gets the screen, the mouse and the keyboard**, so it can do whatever the person signed in can do. On the lock screen it still needs that PC's Windows password. **Treat a server's code like a password:** a different one on every server.
 * **Too many wrong codes ban that address.** Every 5th wrong code in a row: **10 seconds**, then **30 seconds**, **5 minutes**, **10 minutes**, **20 minutes**, and after that twice as long every time (40 minutes, 80 minutes ...), at most a day. They see how long they still have to wait. While banned, that address can't even ask for **Accept**. The right code, or a day without a wrong one, forgets it.
 * **Going through a PC** needs that PC's code or Accept first, and only reaches PCs on its local network. The PC behind it still asks for its own code or Accept.
 * **The firewall rule** made by `-install` only accepts PCs from the local network. The service also opens UDP `50506` for the local network only, so other INWAYs can find the PC by its name. It answers nothing but its own name.
-* **A server's code** is stored in its service settings, so an admin of that PC can read it. The normal-rights server keeps it in the sign-in list of that account.
+* **`-allow` closes the rest.** With a list, the server doesn't answer other addresses at all, and both firewall rules take the same list. A PC that is not on the list can't guess codes, can't ask for **Accept** and can't go through that server.
+* **A server's code** is kept in `HKLM\SOFTWARE\INWAY`, which **only SYSTEM and admins can read**, not on the service's command line: other programs and accounts on that PC (a web server's or a database's account, for example) can't read it. A server installed by an older INWAY moves its code there the first time it starts with this version. The normal-rights server keeps it in the sign-in list of that account.
+* **Copy and paste never run with system rights.** The service passes them to a helper that runs as the person signed in, with a one-time secret over `127.0.0.1`. Files, folders and the clipboard are only touched with that person's rights, in that person's own temp folder, and links (junctions) in there are removed, never followed.
+* **What a server does is written down.** Who connected, wrong codes, bans, refused addresses and updates go into `INWAY.log` next to its EXE (`C:\Program Files\INWAY` for the service). Past 1 MB it becomes `INWAY.old.log` and a new one starts.
+* **At most 64 connections are answered at once.** More are closed right away, so a flood of connections can't take the PC down.
+* **The remote window only unpacks JPEG** from the other PC, through Windows' own JPEG decoder, never another picture format.
 * **Admin rights stay inside the controlled PC.** The hidden admin copy only talks to INWAY on the same PC (`127.0.0.1`), and only after it sends a one-time secret.
 
 ---
