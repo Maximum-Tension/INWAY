@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/14 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -102,8 +102,10 @@
  * #define VK_CONTROL
  * #define VK_END
  * #define VK_INSERT
+ * #define VK_LMENU
  * #define VK_LWIN
  * #define VK_MENU
+ * #define VK_RMENU
  * #define VK_RWIN
  * #define VK_SHIFT
  * #define WH_KEYBOARD_LL
@@ -115,6 +117,7 @@
  * #define WM_ERASEBKGND
  * #define WM_KEYDOWN
  * #define WM_KEYUP
+ * #define WM_KILLFOCUS
  * #define WM_LBUTTONDOWN
  * #define WM_LBUTTONUP
  * #define WM_MBUTTONDOWN
@@ -362,6 +365,8 @@ static HWND				G__HWND__ = NULL;
 static HHOOK			G__HOOK__ = NULL;
 static volatile LONG	G__LAST_MOVING__ = 0; /* WHEN THE LAST JPEG CAME */
 static volatile LONG	G__NEED_SHARP__ = 0; /* REDRAW SMOOTH ONCE STILL */
+static uint8_t			G__KEY_DOWN__[256]; /* SENT DOWN: 1, EXTENDED: 2 */
+static uint8_t			G__BUTTON_DOWN__[3]; /* LEFT, RIGHT, MIDDLE */
 /* **************************** [^] GLOBALS [^] ***************************** */
 
 static void
@@ -374,6 +379,58 @@ static void
 	M.B = B;
 	M.C = C;
 	LINK_SEND(&G__LINK__, MSG_INPUT, &M, sizeof(M), NULL, 0);
+}
+
+/* EVERY KEY GOES THROUGH HERE, SO THE ONES STILL HELD DOWN ARE KNOWN */
+static void
+	SEND_KEY(int VK, int DOWN, int EXTENDED)
+{
+	if (VK > 0 && VK < 256 && !DOWN)
+		G__KEY_DOWN__[VK] = 0;
+	else if (VK > 0 && VK < 256)
+		G__KEY_DOWN__[VK] = (uint8_t)(1 + (EXTENDED != 0));
+
+	SEND_INPUT_MSG(IN_KEY, VK, DOWN, EXTENDED);
+}
+
+/*
+# ALT + TAB TO ANOTHER WINDOW OF THIS PC: THE REMOTE WINDOW GETS THE ALT
+# DOWN, BUT THE ALT UP GOES TO THE OTHER WINDOW, AND THE OTHER PC WOULD KEEP
+# HOLDING ALT. SO WHEN THE REMOTE WINDOW LOSES THE KEYBOARD, IT LETS GO OF
+# EVERY KEY AND MOUSE BUTTON IT STILL HOLDS THERE. BEFORE ALT OR A WINDOWS KEY
+# GOES UP, A KEY THAT MEANS NOTHING (0XE8) IS TAPPED: A LONE ALT OR WINDOWS
+# KEY WOULD OPEN A MENU OR THE START MENU ON THE OTHER PC.
+*/
+static void
+	RELEASE_ALL(void)
+{
+	int	I;
+
+	if (
+		G__KEY_DOWN__[VK_MENU] ||
+		G__KEY_DOWN__[VK_LMENU] ||
+		G__KEY_DOWN__[VK_RMENU] ||
+		G__KEY_DOWN__[VK_LWIN] ||
+		G__KEY_DOWN__[VK_RWIN]
+	)
+	{
+		SEND_INPUT_MSG(IN_KEY, 0XE8, 1, 0);
+		SEND_INPUT_MSG(IN_KEY, 0XE8, 0, 0);
+	}
+
+	for (I = 1; I < 256; ++I)
+	{
+		if (G__KEY_DOWN__[I])
+			SEND_KEY(I, 0, G__KEY_DOWN__[I] == 2);
+	}
+
+	for (I = 0; I < 3; ++I)
+	{
+		if (G__BUTTON_DOWN__[I])
+			SEND_INPUT_MSG(IN_BUTTON, I, 0, 0);
+
+		G__BUTTON_DOWN__[I] = 0;
+	}
 }
 
 /* .,,,,. #==========================================================# .,,,,. */
@@ -567,6 +624,7 @@ static LRESULT CALLBACK
 			TO_HOST(LP, &X, &Y);
 			SEND_INPUT_MSG(IN_MOVE, X, Y, 0);
 			SEND_INPUT_MSG(IN_BUTTON, BUTTON, DOWN, 0);
+			G__BUTTON_DOWN__[BUTTON] = (uint8_t)DOWN;
 
 			if (DOWN)
 				SetCapture(HWND_);
@@ -590,6 +648,11 @@ static LRESULT CALLBACK
 			/* NO BEEP, NO MENU ON ALT + LETTER */
 		}
 		return (0);
+		case (WM_KILLFOCUS):
+		{
+			RELEASE_ALL();
+		}
+		break ;
 		case (WM_KEYDOWN):
 		case (WM_SYSKEYDOWN):
 		case (WM_KEYUP):
@@ -620,7 +683,7 @@ static LRESULT CALLBACK
 			)
 				CLIP_FLUSH(G__CLIP__);
 
-			SEND_INPUT_MSG(IN_KEY, (int)WP, DOWN, (int)((LP >> 24) & 1));
+			SEND_KEY((int)WP, DOWN, (int)((LP >> 24) & 1));
 		}
 		return (0);
 		case (WM_APP):
@@ -665,7 +728,7 @@ static LRESULT CALLBACK
 		)
 		{
 			DOWN = (WP == WM_KEYDOWN || WP == WM_SYSKEYDOWN);
-			SEND_INPUT_MSG(IN_KEY, (int)K->vkCode, DOWN, 1);
+			SEND_KEY((int)K->vkCode, DOWN, 1);
 			return (1);
 		}
 	}
