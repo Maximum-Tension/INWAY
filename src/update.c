@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/16 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -224,6 +224,7 @@
  * size_t	strcspn(const char *, const char *);
  * size_t	strlen(const char *);
  * char		*strstr(const char *, const char *);
+ * int		wcsncmp(const wchar_t *, const wchar_t *, size_t);
  * wchar_t	*wcsrchr(const wchar_t *, wchar_t);
  */
 #include <stdint.h>
@@ -1086,6 +1087,70 @@ void
 	ExitProcess(0); /* THE NEW ONE TAKES OVER */
 }
 
+/*
+# THE NEW EXE, NOW IN THE OLD ONE'S PLACE, STARTS AGAIN FROM THERE WITH THE
+# SAME OPTIONS, AND THIS PROCESS ENDS. IT HAS TO: WINDOWS KNOWS A RUNNING
+# PROGRAM BY THE PATH IT WAS STARTED FROM, WHICH STAYS %TMP%\INWAY-NEW-...EXE
+# EVEN AFTER THE FILE MOVED. THE FIREWALL'S "ALLOW" FOR INWAY.EXE WOULD NOT
+# COUNT FOR IT, SO NOBODY COULD CONNECT UNTIL INWAY WAS OPENED AGAIN, AND THE
+# HELPERS IT STARTS FROM ITS OWN PATH ("... IS CONTROLLING THIS PC") WOULD
+# NOT START. 0 WHEN IT COULD NOT START: THEN THIS PROCESS GOES ON AS BEFORE.
+*/
+static int
+	START_FROM(const WCHAR *EXE)
+{
+	STARTUPINFOW		SI;
+	PROCESS_INFORMATION	PI;
+	const WCHAR			*REST;
+	WCHAR				*COMMAND;
+	size_t				CHARS;
+
+	/* "-UPDATE-FINISH <THE OPTIONS IT WAS FIRST STARTED WITH>" */
+	REST = ARGUMENTS();
+
+	if (wcsncmp(REST, L"-update-finish", 14) == 0)
+		REST += 14;
+
+	while (*REST == L' ' || *REST == L'\t')
+		++REST;
+
+	CHARS = (size_t)lstrlenW(EXE) + (size_t)lstrlenW(REST) + 8;
+	COMMAND = (WCHAR *)malloc(CHARS * sizeof(WCHAR));
+
+	if (!COMMAND)
+		return (0);
+
+	swprintf(COMMAND, CHARS, L"\"%ls\" %ls", EXE, REST);
+	memset(&SI, 0, sizeof(SI));
+	SI.cb = sizeof(SI);
+	memset(&PI, 0, sizeof(PI));
+
+	/* THE SAME CONSOLE: THE WINDOW STAYS, THE NEW PROCESS TAKES IT OVER */
+	if (
+		!CreateProcessW(
+			EXE,
+			COMMAND,
+			NULL,
+			NULL,
+			FALSE,
+			0,
+			NULL,
+			NULL,
+			&SI,
+			&PI
+		)
+	)
+	{
+		free(COMMAND);
+		return (0);
+	}
+
+	free(COMMAND);
+	CloseHandle(PI.hThread);
+	CloseHandle(PI.hProcess);
+	return (1);
+}
+
 /* WE ARE THE NEW EXE IN %TMP%: TAKE THE OLD ONE'S PLACE */
 void
 	UPDATE_FINISH(void)
@@ -1175,6 +1240,10 @@ void
 		SAYF("\n  {r}%s{0}\n", LANG(STR_U_FAILED));
 
 	DeleteFileW(NOTE);
+
+	if (GONE && START_FROM(OLD))
+		ExitProcess(0); /* THE COPY IN THE REAL PLACE GOES ON */
+
 	free(OLD);
 }
 /*   /\   #==========================================================#   /\   */
