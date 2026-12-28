@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/14 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/28 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -342,6 +342,7 @@
 /******* """"""""""
  * struct S_HOP;
  * DWORD			G_BAN_SECONDS;
+ * uint32_t			G_SEEN_IP;
  * enum E_RESULT	VIEWER_CONNECT(uint32_t, int32_t, const char *);
  * void				VIEWER_INIT(void);
  */
@@ -354,6 +355,7 @@
 volatile LONG			G_QUIT = 0;
 int						G_HIDE_CONSOLE = 0;
 DWORD					G_BAN_SECONDS = 0;
+uint32_t				G_SEEN_IP = 0;
 static struct S_LINK	G__LINK__;
 static struct S_CLIP	*G__CLIP__ = NULL;
 static int				G__W__ = 0;
@@ -1012,6 +1014,11 @@ static enum E_RESULT
 				G_BAN_SECONDS = 1;
 		}
 		return (CR_BANNED);
+		case (REPLY_NOT_ALLOWED):
+		{
+			G_SEEN_IP = (uint32_t)HELLO[2];
+		}
+		return (CR_NOT_ALLOWED);
 	}
 
 	if (HELLO[1] == REPLY_RELAY_OK)

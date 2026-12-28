@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/09 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/28 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -24,7 +24,8 @@
 # IT (-C 100.80.120.66 482382 2.253): PCS[0] IS AT IP, EVERY OTHER ONE IS
 # LOOKED UP BY THE PC BEFORE IT, ON ITS OWN NETWORK (SEE INWAY.H). *FAILED
 # SAYS WHICH PC THE RESULT IS ABOUT. AFTER CR_BANNED, G_BAN_SECONDS SAYS HOW
-# LONG THAT PC TAKES NO TRIES FROM HERE.
+# LONG THAT PC TAKES NO TRIES FROM HERE. AFTER CR_NOT_ALLOWED, G_SEEN_IP IS
+# THE ADDRESS THAT PC SAW THE CONNECTION COME FROM: THE ONE FOR ITS -ALLOW.
 */
 
 #ifndef VIEWER_H
@@ -57,6 +58,7 @@ struct	S_HOP
 extern volatile LONG	G_QUIT; /* CTRL + C WAS PRESSED DURING A SESSION */
 extern int				G_HIDE_CONSOLE; /* -C: HIDE THE TEXT WINDOW WHEN IN */
 extern DWORD			G_BAN_SECONDS; /* CR_BANNED: NO TRIES FOR THAT LONG */
+extern uint32_t			G_SEEN_IP; /* CR_NOT_ALLOWED: WHAT THAT PC SAW */
 
 extern void				VIEWER_INIT(void);
 extern enum E_RESULT	VIEWER_CONNECT(

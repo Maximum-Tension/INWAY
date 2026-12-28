@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/28 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -65,6 +65,11 @@ extern void		IP_SHORT(uint32_t IP, char *OUTPUT, size_t CAP);
 extern void		CODE_TEXT(int CODE, char *OUTPUT, size_t CAP);
 extern int		PARSE_ADDRESS(const char *INPUT, uint32_t *OUTPUT);
 extern int		ADDRESS_NAME(const char *INPUT, char *OUTPUT, size_t CAP);
+extern int		NAME_OTHER_ADDRESS(
+	const char *NAME,
+	uint32_t TRIED,
+	uint32_t *IP
+);
 extern void		NAME_ANSWER_START(void);
 extern void		LINK_INIT(struct S_LINK *LINK, SOCKET S);
 extern int		LINK_SEND(

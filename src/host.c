@@ -8,17 +8,18 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/14 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/28 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
 /*
 # THE SHARING SIDE. ONE THREAD ACCEPTS CONNECTIONS, ONE THREAD PER CONNECTION
 # CHECKS THE CODE AND SENDS THE SCREEN, AND ONE MORE THREAD PLAYS BACK THE MOUSE
-# AND KEYBOARD. WITH -ALLOW, ONLY THOSE ADDRESSES GET AN ANSWER AT ALL. THE
-# BACKGROUND SERVICE AND THE NORMAL-RIGHTS SERVER WRITE WHO CAME AND WHAT
-# HAPPENED INTO INWAY.LOG NEXT TO THEIR EXE; EVERY SHARING INWAY ALSO WRITES IT
-# INTO WINDOWS' EVENT LOG (EVENTLOG.C), WHERE USRMNGR AND EVENT VIEWER SEE IT.
+# AND KEYBOARD. WITH -ALLOW, OTHER ADDRESSES ARE ONLY TOLD "NOT ON THE LIST",
+# WITH THE ADDRESS THIS PC SAW. THE BACKGROUND SERVICE AND THE NORMAL-RIGHTS
+# SERVER WRITE WHO CAME AND WHAT HAPPENED INTO INWAY.LOG NEXT TO THEIR EXE;
+# EVERY SHARING INWAY ALSO WRITES IT INTO WINDOWS' EVENT LOG (EVENTLOG.C),
+# WHERE USRMNGR AND EVENT VIEWER SEE IT.
 */
 
 /* **************************** [v] INCLUDES [v] **************************** */
@@ -48,6 +49,7 @@
  * #define REPLY_DECLINED
  * #define REPLY_NEED_CODE
  * #define REPLY_NO_PC
+ * #define REPLY_NOT_ALLOWED
  * #define REPLY_RELAY_OK
  * #define REPLY_UPDATING
  * #define REPLY_WRONG_CODE
@@ -2109,6 +2111,40 @@ static void
 	Sleep(200);
 }
 
+/*
+# {MAGIC, REPLY_NOT_ALLOWED, ADDRESS}: NOT ON THE -ALLOW LIST, AND THE ADDRESS
+# THIS PC SAW, SO THE OTHER SIDE KNOWS WHAT TO PUT ON THE LIST. NOTHING ELSE IS
+# READ OR ANSWERED. WHAT THE VIEWER ALREADY SENT IS READ AWAY (AT MOST 4 KB, 1
+# SECOND): CLOSING WITH UNREAD BYTES WOULD CUT THE ANSWER OFF ON ITS WAY.
+*/
+static void
+	REPLY_NOT_ALLOWED_TO(SOCKET S, uint32_t IP)
+{
+	int32_t	MESSAGE[3];
+	char	DRAIN[512];
+	DWORD	TIMEOUT;
+	int		TOTAL;
+	int		N;
+
+	MESSAGE[0] = INWAY_MAGIC;
+	MESSAGE[1] = REPLY_NOT_ALLOWED;
+	MESSAGE[2] = (int32_t)IP;
+	SEND_ALL(S, MESSAGE, sizeof(MESSAGE));
+	shutdown(S, SD_SEND);
+	TIMEOUT = 1000;
+	setsockopt(S, SOL_SOCKET, SO_RCVTIMEO, (char *)&TIMEOUT, sizeof(TIMEOUT));
+	TOTAL = 0;
+	N = 1;
+
+	while (N > 0 && TOTAL < 4096)
+	{
+		N = recv(S, DRAIN, sizeof(DRAIN), 0);
+
+		if (N > 0)
+			TOTAL += N;
+	}
+}
+
 /* THE ANSWER TO A CODE THAT WAS NOT RIGHT (RESULT OF CHECK_CODE) */
 static void
 	ANSWER_CODE(SOCKET S, int RESULT, DWORD BAN, uint32_t IP, const char *WHO)
@@ -2397,10 +2433,11 @@ static void
 	IP = ntohl(PEER.sin_addr.s_addr);
 	IP_SHORT(IP, WHO, sizeof(WHO));
 
-	/* NOT ON THE -ALLOW LIST: NOT ONE BYTE IS READ OR ANSWERED */
+	/* NOT ON THE -ALLOW LIST: ONLY TOLD SO, NOTHING IT SENDS IS LOOKED AT */
 	if (!ALLOWED(IP))
 	{
 		REFUSED_LOG(IP, WHO);
+		REPLY_NOT_ALLOWED_TO(S, IP);
 		closesocket(S);
 		return ;
 	}

@@ -228,7 +228,9 @@ To change the code, run `-install` again with the new one after `-p`. To take it
 INWAY.exe -install -p 938572 -allow 192.168.1.10,192.168.1.11,10.8.0.0/24
 ```
 
-The server then **doesn't answer any other address at all**, not even with "wrong code", and the firewall rule takes the same list instead of "local network". Running `-install` again without `-allow` lets the whole local network in again.
+The server then **turns every other address away right away**: it doesn't look at its code or ask for **Accept**, it only says "not on my list" and which address it saw the connection come from. So the PC that was turned away shows **which PC refused it and the address to add**, even through another PC, where a router or VPN on the way may show you under a different address. The firewall rule takes the same list instead of "local network". Running `-install` again without `-allow` lets the whole local network in again.
+
+When the first PC is typed as a name (`-c KEVSERSERVER`) and it turns that address away, INWAY tries the name's other address once, a Tailscale one first. A server that only takes its Tailscale address still works by name.
 
 **Servers update themselves.** The service asks GitHub for a new release every 6 hours. The first check comes 3 to 15 minutes after it starts, and the times are spread a little, so many servers behind one internet connection don't all ask at once. A new `INWAY.exe` is downloaded and checked against GitHub's SHA-256, then it **waits until nobody is connected**: it never drops a session. Then it stops the service, takes the place of the old EXE and starts the service again. The code, the `-allow` list, the port and the firewall rule stay the same. What happens is written to `C:\Program Files\INWAY\INWAY.log`.
 
@@ -380,7 +382,7 @@ Every sentence is in [`src/lang.c`](src/lang.c), one table per language. To add 
 * **Too many wrong codes ban that address.** Every 5th wrong code in a row: **10 seconds**, then **30 seconds**, **5 minutes**, **10 minutes**, **20 minutes**, and after that twice as long every time (40 minutes, 80 minutes ...), at most a day. They see how long they still have to wait. While banned, that address can't even ask for **Accept**. The right code, or a day without a wrong one, forgets it.
 * **Going through a PC** needs that PC's code or Accept first, and only reaches PCs on its local network. The PC behind it still asks for its own code or Accept.
 * **The firewall rule** made by `-install` only accepts PCs from the local network. The service also opens UDP `50506` for the local network only, so other INWAYs can find the PC by its name. It answers nothing but its own name.
-* **`-allow` closes the rest.** With a list, the server doesn't answer other addresses at all, and both firewall rules take the same list. A PC that is not on the list can't guess codes, can't ask for **Accept** and can't go through that server.
+* **`-allow` closes the rest.** With a list, the server turns other addresses away before reading anything they send: they only learn that they're not on the list and which address the server saw. Both firewall rules take the same list. A PC that is not on the list can't guess codes, can't ask for **Accept** and can't go through that server.
 * **A server's code** is kept in `HKLM\SOFTWARE\INWAY`, which **only SYSTEM and admins can read**, not on the service's command line: other programs and accounts on that PC (a web server's or a database's account, for example) can't read it. A server installed by an older INWAY moves its code there the first time it starts with this version. The normal-rights server keeps it in the sign-in list of that account.
 * **Copy and paste never run with system rights.** The service passes them to a helper that runs as the person signed in, with a one-time secret over `127.0.0.1`. Files, folders and the clipboard are only touched with that person's rights, in that person's own temp folder, and links (junctions) in there are removed, never followed.
 * **What a server does is written down.** Who connected, wrong codes, bans, refused addresses and updates go into `INWAY.log` next to its EXE (`C:\Program Files\INWAY` for the service). Past 1 MB it becomes `INWAY.old.log` and a new one starts.
@@ -401,7 +403,7 @@ Every INWAY that shares its screen also writes who controlled the PC, **from whi
 | 1003     | Wrong code                                        | Warning     |
 | 1004     | Banned after wrong codes (for how many seconds)   | Warning     |
 | 1005     | Not let in (someone at the PC said no)            | Warning     |
-| 1006     | Not on the `-allow` list, not answered            | Warning     |
+| 1006     | Not on the `-allow` list, turned away             | Warning     |
 | 1007     | Went through this PC to another one (its address) | Information |
 
 Each event has three texts, in this order: the other PC's address, its name (`-` when it didn't send one) and the detail in brackets above (`-` when there is none). The words Event Viewer shows come from `INWAY-events.dll` next to the service's EXE: a copy of `INWAY.exe`, so Windows keeping it open never stops an update.

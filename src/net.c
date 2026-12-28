@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/28 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -260,6 +260,55 @@ static int
 	if (A == 10 || (A == 172 && B >= 16 && B <= 31))
 		return (2);
 
+	return (1);
+}
+
+/*
+# ANOTHER ADDRESS WINDOWS KNOWS FOR NAME THAN TRIED: A PC IN TWO NETWORKS, ITS
+# OFFICE NETWORK AND TAILSCALE. A TAILSCALE ONE (100.64.0.0/10) COMES FIRST:
+# A SERVER THAT TURNED THE OFFICE ADDRESS AWAY OFTEN ONLY TAKES TAILSCALE
+# (-ALLOW). 0 = NO OTHER ADDRESS.
+*/
+int
+	NAME_OTHER_ADDRESS(const char *NAME, uint32_t TRIED, uint32_t *IP)
+{
+	struct addrinfo	HINTS;
+	struct addrinfo	*LIST;
+	struct addrinfo	*P;
+	uint32_t		ADDRESS;
+	uint32_t		FOUND;
+
+	memset(&HINTS, 0, sizeof(HINTS));
+	HINTS.ai_family = AF_INET;
+	LIST = NULL;
+	FOUND = 0;
+
+	if (getaddrinfo(NAME, NULL, &HINTS, &LIST) != 0)
+		return (0);
+
+	for (P = LIST; P; P = P->ai_next)
+	{
+		ADDRESS = ntohl(((struct sockaddr_in *)P->ai_addr)->sin_addr.s_addr);
+
+		if (ADDRESS == TRIED || !LAN_RANK(ADDRESS))
+			continue ;
+
+		if ((ADDRESS & 0XFFC00000) == 0X64400000)
+		{
+			FOUND = ADDRESS;
+			break ;
+		}
+
+		if (!FOUND)
+			FOUND = ADDRESS;
+	}
+
+	freeaddrinfo(LIST);
+
+	if (!FOUND)
+		return (0);
+
+	*IP = FOUND;
 	return (1);
 }
 

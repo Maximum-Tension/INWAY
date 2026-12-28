@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/28 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -106,7 +106,8 @@ static const char	*const G__EN__[STR__COUNT] =
 	[STR_R_NO_PC_3] =
 		" - that PC clicked \"Allow access\" when Windows asked about it",
 	[STR_R_DROPPED] =
-		"The other PC hung up. Make sure both PCs have the newest INWAY.",
+		"%s hung up. It may only let in the PCs on its -allow list, or one "
+		"of the two INWAYs is old.",
 	[STR_R_ERROR] = "Something went wrong. Try again.",
 	[STR_R_WRONG_T] = "WRONG CODE",
 	[STR_R_WRONG] = "That code is not right. Look at the code on %s's screen.",
@@ -243,9 +244,17 @@ static const char	*const G__EN__[STR__COUNT] =
 	[STR_TIME_H] = "%u h",
 	[STR_TIME_M] = "%u min",
 	[STR_TIME_S] = "%u sec",
-	[STR_N_NOT_ALLOWED] = "%s is not on the -allow list: not answered.",
+	[STR_N_NOT_ALLOWED] = "%s is not on the -allow list: turned away.",
 	[STR_E_ALLOW] =
-		"-allow needs addresses, like:  -allow 192.168.1.10,192.168.2.0/24"
+		"-allow needs addresses, like:  -allow 192.168.1.10,192.168.2.0/24",
+	[STR_R_NOT_ALLOWED_T] = "NOT ON ITS LIST",
+	[STR_R_NOT_ALLOWED] =
+		"%s only lets in the PCs on its -allow list, and this one is not "
+		"on it.",
+	[STR_R_NOT_ALLOWED_SEEN] = "It sees this connection coming from %s.",
+	[STR_R_NOT_ALLOWED_FIX] =
+		"Add that address to its list, or connect from a PC that is on it.",
+	[STR_OTHER_ADDRESS] = "%s turned that address away. Trying %s ..."
 };
 /*   /\   #==========================================================#   /\   */
 /*  //\\  |                         ENGLISH                          |  //\\  */
@@ -321,8 +330,8 @@ static const char	*const G__TR__[STR__COUNT] =
 		" - Windows sorduğunda o bilgisayarda \"Erişime izin ver\" "
 		"tıklandı mı",
 	[STR_R_DROPPED] =
-		"Diğer bilgisayar bağlantıyı kapattı. İki bilgisayarda da en yeni "
-		"INWAY olduğundan emin olun.",
+		"%s bağlantıyı kapattı. Yalnızca -allow listesindeki bilgisayarları "
+		"alıyor olabilir ya da iki INWAY'den biri eski.",
 	[STR_R_ERROR] = "Bir şeyler ters gitti. Tekrar deneyin.",
 	[STR_R_WRONG_T] = "YANLIŞ KOD",
 	[STR_R_WRONG] = "Bu kod doğru değil. %s ekranındaki koda bakın.",
@@ -464,9 +473,19 @@ static const char	*const G__TR__[STR__COUNT] =
 	[STR_TIME_H] = "%u sa",
 	[STR_TIME_M] = "%u dk",
 	[STR_TIME_S] = "%u sn",
-	[STR_N_NOT_ALLOWED] = "%s -allow listesinde yok: cevap verilmedi.",
+	[STR_N_NOT_ALLOWED] = "%s -allow listesinde yok: geri çevrildi.",
 	[STR_E_ALLOW] =
-		"-allow adres ister, örneğin:  -allow 192.168.1.10,192.168.2.0/24"
+		"-allow adres ister, örneğin:  -allow 192.168.1.10,192.168.2.0/24",
+	[STR_R_NOT_ALLOWED_T] = "LİSTESİNDE YOK",
+	[STR_R_NOT_ALLOWED] =
+		"%s yalnızca -allow listesindeki bilgisayarları alıyor; bu "
+		"bilgisayar listede yok.",
+	[STR_R_NOT_ALLOWED_SEEN] =
+		"Bu bağlantının %s adresinden geldiğini görüyor.",
+	[STR_R_NOT_ALLOWED_FIX] =
+		"O adresi listesine ekleyin ya da listedeki bir bilgisayardan "
+		"bağlanın.",
+	[STR_OTHER_ADDRESS] = "%s o adresi geri çevirdi. %s deneniyor ..."
 };
 /*   /\   #==========================================================#   /\   */
 /*  //\\  |                         TURKISH                          |  //\\  */

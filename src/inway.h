@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/09 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/28 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -62,6 +62,10 @@
 # - {MAGIC, -4, -4} THIS SERVER IS UPDATING ITSELF: TRY AGAIN IN A MOMENT
 # - {MAGIC, -12, SECONDS} TOO MANY WRONG CODES FROM YOUR ADDRESS: NO TRIES
 #   FOR THAT MANY SECONDS (SEE "WRONG CODES" IN HOST.C)
+# - {MAGIC, -13, ADDRESS} YOUR ADDRESS IS NOT ON THIS PC'S -ALLOW LIST. IT
+#   COMES RIGHT AFTER THE CONNECTION, BEFORE ANYTHING IS READ. ADDRESS IS
+#   WHERE THIS PC SAW THE CONNECTION COME FROM (HOST ORDER): A ROUTER OR A
+#   VPN ON THE WAY CAN CHANGE IT, AND THAT IS THE ONE TO PUT ON THE LIST
 # A NEWER VIEWER SENDS AN MSG_NAME MESSAGE RIGHT BEHIND ITS CODE: ITS PC NAME,
 # SO THIS SIDE CAN SAY "2.253 - LAPTOP-D746JUV9" INSTEAD OF ONLY "2.253".
 # "PASS ME ON" (-C A 482382 2.253): INSTEAD OF A CODE, THE VIEWER SENDS
@@ -82,6 +86,7 @@
 #define REPLY_RELAY_OK -10
 #define REPLY_NO_PC -11
 #define REPLY_BANNED -12
+#define REPLY_NOT_ALLOWED -13
 /* *************************** [^] CONNECTION [^] *************************** */
 
 /* ********************** [v] MESSAGES ON THE WIRE [v] ********************** */
@@ -199,6 +204,7 @@ enum	E_RESULT
 	CR_NO_ANSWER, /* NOBODY CLICKED ACCEPT IN TIME */
 	CR_UPDATING, /* A SERVER WAS STILL UPDATING ITSELF AFTER A MINUTE */
 	CR_BANNED, /* TOO MANY WRONG CODES: SEE G_BAN_SECONDS (VIEWER.H) */
+	CR_NOT_ALLOWED, /* NOT ON ITS -ALLOW LIST: SEE G_SEEN_IP (VIEWER.H) */
 	CR_DROPPED,
 	CR_VERSION,
 	CR_ERROR

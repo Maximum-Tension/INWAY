@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/16 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/28 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -50,8 +50,8 @@ BANNER.HTM	23	"banner.htm"
 
 /* ************************ [v] VERSION DETAILS [v] ************************* */
 1 VERSIONINFO
-FILEVERSION 20,26,12,16
-PRODUCTVERSION 20,26,12,16
+FILEVERSION 20,26,12,28
+PRODUCTVERSION 20,26,12,28
 FILEOS 0x40004
 FILETYPE 0x1
 {
@@ -71,10 +71,10 @@ BLOCK "StringFileInfo"
 		VALUE "LegalCopyright", "© 2026 Teoman Deniz"
 		VALUE "CopyrightOwner", "Maximum Tension Lab."
 		VALUE "CopyrightNotice", "© 2026 Maximum Tension Lab."
-		VALUE "Build", "16"
-		VALUE "BuildDate", "2026-12-16"
-		VALUE "FileVersion", "20.26.12.16"
-		VALUE "ProductVersion", "20.26.12.16"
+		VALUE "Build", "28"
+		VALUE "BuildDate", "2026-12-28"
+		VALUE "FileVersion", "20.26.12.28"
+		VALUE "ProductVersion", "20.26.12.28"
 		VALUE "Debugger", "0"
 		VALUE "SupportedOS", "Windows 10, Windows 11"
 		VALUE "URL", "https://maximum-tension.com"
@@ -95,10 +95,10 @@ BLOCK "StringFileInfo"
 		VALUE "LegalCopyright", "© 2026 Teoman Deniz"
 		VALUE "CopyrightOwner", "Maximum Tension Lab."
 		VALUE "CopyrightNotice", "© 2026 Maximum Tension Lab."
-		VALUE "Build", "16"
-		VALUE "BuildDate", "2026-12-16"
-		VALUE "FileVersion", "20.26.12.16"
-		VALUE "ProductVersion", "20.26.12.16"
+		VALUE "Build", "28"
+		VALUE "BuildDate", "2026-12-28"
+		VALUE "FileVersion", "20.26.12.28"
+		VALUE "ProductVersion", "20.26.12.28"
 		VALUE "Debugger", "0"
 		VALUE "SupportedOS", "Windows 10, Windows 11"
 		VALUE "URL", "https://maximum-tension.com"
@@ -146,7 +146,7 @@ LANGUAGE 0x09, 0x01
 	/* 1005 */
 	56, 1, L"%2 (%1) was not let in.", L"\r\n\0",
 	/* 1006 */
-	96, 1, L"%1 is not on the -allow list: not answered.", L"\r\n\0",
+	96, 1, L"%1 is not on the -allow list: turned away.", L"\r\n\0\0",
 	/* 1007 */
 	80, 1, L"%2 (%1) went through this PC to %3.", L"\r\n\0"
 }
@@ -164,9 +164,9 @@ LANGUAGE 0x1F, 0x01
 		L" (Kabul) ve ", L"\x015F", L"u an bu bilgisayar", L"\x0131",
 		L" kontrol ediyor.", L"\r\n\0\0",
 	/* 1002 */
-	128, 1, L"%2 (%1) %3 saniye sonra bu bilgisayar", L"\x0131",
-		L"n kontrol", L"\x00FC", L"n", L"\x00FC", L" b", L"\x0131", L"rakt",
-		L"\x0131", L".", L"\r\n\0",
+	128, 1, L"%2 (%1) %3 saniye sonra bu bilgisayar", L"\x0131", L"n kontrol",
+		L"\x00FC", L"n", L"\x00FC", L" b", L"\x0131", L"rakt", L"\x0131",
+		L".", L"\r\n\0",
 	/* 1003 */
 	60, 1, L"%2 (%1) yanl", L"\x0131", L"\x015F", L" kod girdi.", L"\r\n\0",
 	/* 1004 */
@@ -177,7 +177,8 @@ LANGUAGE 0x1F, 0x01
 	56, 1, L"%2 (%1) i", L"\x00E7", L"eri al", L"\x0131", L"nmad", L"\x0131",
 		L".", L"\r\n\0",
 	/* 1006 */
-	96, 1, L"%1 -allow listesinde yok: cevap verilmedi.", L"\r\n\0\0",
+	92, 1, L"%1 -allow listesinde yok: geri ", L"\x00E7", L"evrildi.",
+		L"\r\n\0\0",
 	/* 1007 */
 	116, 1, L"%2 (%1) bu bilgisayar", L"\x0131", L"n ", L"\x00FC",
 		L"zerinden %3 adresine ge", L"\x00E7", L"ti.", L"\r\n\0\0"

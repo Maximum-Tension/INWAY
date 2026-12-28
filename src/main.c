@@ -8,7 +8,7 @@
 # +.....................++.....................+ #   :!:: :!:!1:!:!::1:::!!!:  #
 # : C - Maximum Tension :: Create - 2026/11/17 : #   ::!::!!1001010!:!11!!::   #
 # :---------------------::---------------------: #   :!1!!11000000000011!!:    #
-# : License - GPL-3.0   :: Update - 2026/12/12 : #    ::::!!!1!!1!!!1!!!::     #
+# : License - GPL-3.0   :: Update - 2026/12/28 : #    ::::!!!1!!1!!!1!!!::     #
 # +.....................++.....................+ #       ::::!::!:::!::::      #
 \******************************************************************************/
 
@@ -162,6 +162,8 @@
  * uint32_t	G_MY_IP;
  * int		ADDRESS_NAME(const char *, char *, size_t);
  * int		ALLOW_PARSE(const char *, uint32_t *, uint32_t *, int);
+ * void		IP_FULL(uint32_t, char *, size_t);
+ * int		NAME_OTHER_ADDRESS(const char *, uint32_t, uint32_t *);
  * void		CODE_TEXT(int, char *, size_t);
  * void		IP_SHORT(uint32_t, char *, size_t);
  * int		PARSE_ADDRESS(const char *, uint32_t *);
@@ -183,6 +185,7 @@
 #include "viewer.h"
 /******* """"""""""
  * DWORD			G_BAN_SECONDS;
+ * uint32_t			G_SEEN_IP;
  * int				G_HIDE_CONSOLE;
  * volatile LONG	G_QUIT;
  * struct S_HOP;
@@ -824,6 +827,25 @@ static void
 			);
 		}
 		return ;
+		case (CR_NOT_ALLOWED):
+		{
+			char	SEEN[16];
+			char	LINE[160];
+
+			IP_FULL(G_SEEN_IP, SEEN, sizeof(SEEN));
+			snprintf(LINE, sizeof(LINE), LANG(STR_R_NOT_ALLOWED_SEEN), SEEN);
+			CHECKS[0] = LINE;
+			CHECKS[1] = LANG(STR_R_NOT_ALLOWED_FIX);
+			SHOW_RESULT_BOX(
+				OUTPUT,
+				STR_R_NOT_ALLOWED_T,
+				STR_R_NOT_ALLOWED,
+				LABEL,
+				CHECKS,
+				2
+			);
+		}
+		return ;
 		case (CR_NO_PC):
 		{
 			CHECKS[0] = LANG(STR_R_NO_PC_1);
@@ -1165,8 +1187,11 @@ static int
 	struct S_HOP	PCS[INWAY_MAX_HOPS + 1];
 	enum E_RESULT	R;
 	uint32_t		IP;
+	uint32_t		OTHER;
 	DWORD			PIDS[4];
 	const char		*MORE[1];
+	char			NAME[64];
+	char			TEXT[16];
 	int				COUNT;
 	int				FAILED;
 	int				I;
@@ -1219,6 +1244,26 @@ static int
 	SAY("{0}\n");
 	G_HIDE_CONSOLE = 1;
 	R = VIEWER_CONNECT_VIA(IP, PCS, COUNT, &FAILED);
+
+	/*
+	# THE FIRST PC, FOUND BY ITS NAME, TURNED THIS ONE AWAY: IT MAY ONLY TAKE
+	# ITS TAILSCALE ADDRESS (-ALLOW), WHILE THE NAME GAVE ITS OFFICE ONE. WHEN
+	# WINDOWS KNOWS ANOTHER ADDRESS FOR THAT NAME, IT IS TRIED ONCE.
+	*/
+	if (
+		(R == CR_NOT_ALLOWED || R == CR_DROPPED) &&
+		FAILED == 0 &&
+		ADDRESS_NAME(O->ADDRESS, NAME, sizeof(NAME)) &&
+		NAME_OTHER_ADDRESS(NAME, IP, &OTHER)
+	)
+	{
+		IP_FULL(OTHER, TEXT, sizeof(TEXT));
+		SAY("  {c}");
+		SAYF(LANG(STR_OTHER_ADDRESS), PCS[0].LABEL, TEXT);
+		SAY("{0}\n");
+		IP = OTHER;
+		R = VIEWER_CONNECT_VIA(IP, PCS, COUNT, &FAILED);
+	}
 
 	/*
 	# THE TEXT WINDOW WAS HIDDEN DURING THE SESSION. WHEN IT BELONGS TO A .BAT
